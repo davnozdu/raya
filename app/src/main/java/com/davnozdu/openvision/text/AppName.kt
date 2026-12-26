@@ -10,7 +10,7 @@ object AppName {
         .replace("ck", "k").replace("ph", "f").replace("w", "v").replace(Regex("c(?!h)"), "k").replace('y', 'i').replace(Regex("(.)\\1"), "$1")
 
     /** What is said, and mis-heard, for names that do not read as they are written. */
-    private val aliases = listOf("Telegram" to "тел[еи]гр?ам+|телега|тг", "WhatsApp" to "в[ао][тц]+с?[ау]п+|уот?сап+|вот?сап+|васап", "YouTube" to "ю ?[тд]ь?[юу][бп]|you tube|утуб",
+    private val aliases = listOf("Telegram" to "тел[еи]гр?ам+|телега|тг", "WhatsApp" to "в[ао][тц]+с?[ау]п+|уот?сап+|вот?сап+|васап", "YouTube" to "ю ?[тд]ь?[юу][бп]|you tube|[уи]?т[уюи]б",
         "YouTube Music" to "(ю ?ть?[юу]б|youtube) (мьюзик|музыка|music)", "Instagram" to "инст[ао]гр?ам+|инст[ау]", "Facebook" to "ф[еэ]йсбу[кг]", "Messenger" to "мес+енджер", "Discord" to "дис?корд",
         "Steam" to "стим", "Chrome" to "хром|гугл хром", "Netflix" to "н[еэ]тфл[иэ]кс", "Claude" to "кло[дт]|клау[дт]|клоуд", "DeepSeek" to "дип ?си[кг]", "Kimi" to "кими", "Grok" to "грок", "Copilot" to "копилот",
         "Perplexity" to "перпл[еэ]ксити", "TikTok" to "тик ?ток", "Reddit" to "ред+ит", "Plex" to "пл[еэ]кс", "Kodi" to "коди", "Booking" to "букинг", "Uber" to "убер", "Bolt" to "болт", "Revolut" to "револю[тд]",

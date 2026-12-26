@@ -248,7 +248,7 @@ class Assistant(
 
     /** Only a whole request is carried out; for the rest of it she goes on listening. */
     private fun hear(text: String) {
-        val asked = Scrap.clean(text)
+        val asked = Misheard.last(Scrap.clean(text))
         if (asked.isEmpty() || Scrap.unfinished(asked)) {
             Log.i(TAG, "not a request yet")
             if (asked.isNotEmpty()) begun = asked

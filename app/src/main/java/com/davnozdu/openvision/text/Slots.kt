@@ -47,28 +47,29 @@ object Slots {
     private val one = Regex("(?:^| )(?:на|в) час$part(?: (0 )?(\\d{1,2})(?: минут[уы]?)?)?(?= |$)")
 
     /** A time of the day; [text] has gone through [figures]. More than one means that it is not clear. */
-    private fun time(text: String): Found<LocalTime>? {
-        fun at(hour: Int, minute: Int, part: String): LocalTime? {
+    private fun time(text: String, byDay: Boolean = false): Found<LocalTime>? {
+        // «Встреча в три часа» is in the afternoon, unless the night or the morning was named. [last]: the latest hour that is meant so.
+        fun at(hour: Int, minute: Int, part: String, last: Int = 5): LocalTime? {
             val h = when (part) {
                 "дня" -> if (hour in 1..6) hour + 12 else hour
                 "вечера" -> if (hour in 4..11) hour + 12 else return null
                 "ночи" -> if (hour == 12) 0 else hour
-                else -> hour
+                else -> if (byDay && part.isEmpty() && hour in 1..last) hour + 12 else hour
             }
             return if (h in 0..23 && minute in 0..59) LocalTime.of(h, minute) else null
         }
         fun number(word: String) = word.toIntOrNull() ?: cases.indexOf(word).takeIf { it > 0 }
-        clock.find(text)?.let { m -> return at(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3])?.let { Found(it, m.range) } }
+        clock.find(text)?.let { m -> return at(m.groupValues[1].toInt(), m.groupValues[2].toInt(), m.groupValues[3], if (m.groupValues[1].startsWith("0")) 0 else 5)?.let { Found(it, m.range) } }
         before.find(text)?.let { m ->
             val less = if (m.groupValues[1] == "четверти") 15 else if (m.groupValues[1] == "двадцати") 20 else if (m.groupValues[1] == "пятнадцати") 15 else number(m.groupValues[1]) ?: return null
             val hour = if (m.groupValues[2] == "час") 1 else number(m.groupValues[2]) ?: return null
             if (hour !in 1..24 || less !in 1..59) return null
-            return at(hour, 0, m.groupValues[3])?.minusMinutes(less.toLong())?.let { Found(it, m.range) }
+            return at(hour, 0, m.groupValues[3], 6)?.minusMinutes(less.toLong())?.let { Found(it, m.range) }
         }
         for (m in half.findAll(text)) {
             val hour = halves.indexOf(m.groupValues[2].removePrefix("пол")).takeIf { it > 0 } ?: continue
             if ("пол" !in m.value) continue
-            val full = at(hour, 0, m.groupValues[3]) ?: return null
+            val full = at(hour, 0, m.groupValues[3], 6) ?: return null
             return Found(full.minusMinutes(30), m.range)
         }
         one.find(text)?.let { m ->
@@ -141,7 +142,7 @@ object Slots {
             return text(said.without(s.at), phrase)?.let { LocalCommand.Remind(s.value, it) }
         }
         if ("через" in said.split(' ')) return null
-        val at = time(said) ?: return null
+        val at = time(said, byDay = true) ?: return null
         val rest = said.without(at.at)
         val day = day(rest)
         return text(if (day == null) rest else rest.without(day.at), phrase)?.let { LocalCommand.RemindAt(day?.value ?: 0, at.value, it) }
@@ -158,7 +159,7 @@ object Slots {
         if (long != null) said = said.without(long.at)
         val day = day(said) ?: return null
         said = said.without(day.at)
-        val at = time(said) ?: return null
+        val at = time(said, byDay = true) ?: return null
         return text(said.without(at.at), phrase)?.let { LocalCommand.Event(day.value, at.value, long?.value ?: 60, it) }
     }
 
@@ -244,6 +245,16 @@ object Slots {
 
     /** The app that the phrase itself names, and only it: the small model guesses. */
     fun app(phrase: String): String? = ModelAnswer.plain(phrase).let { text -> apps.entries.filter { it.value.containsMatchIn(text) }.singleOrNull()?.key }
+
+    private val brands = setOf("telegram", "whatsapp", "youtube", "spotify", "instagram")
+    private val brand = Regex("^(?:(?:открой|открыть|включи|запусти) )?(\\S+|ю туб|you tube)$")
+    /** «YouTube» and nothing else, «включи ютуб»: names that mean only the app. */
+    fun brand(phrase: String): String? = brand.matchEntire(trimmed(phrase))?.let { app(it.groupValues[1]) }?.takeIf { it in brands }
+
+    private val loud = Regex("^(?:(?:поставь|сделай|установи) )?(?:громкость|звук)(?: на)? (?:(\\d{1,3})(?: процент[а-я]*)?|(максимум|максимальную|полную|всю)|(минимум|минимальную)|(половину))$")
+    fun volume(phrase: String): Int? = loud.matchEntire(figures(trimmed(phrase)))?.groupValues?.let { g ->
+        if (g[1].isNotEmpty()) g[1].toInt().takeIf { it in 0..100 } else if (g[2].isNotEmpty()) 100 else if (g[3].isNotEmpty()) 0 else 50
+    }
 
     private val opening = Regex("^открой(?: мне)?(?: (?:приложение|программу))? (\\S+(?: \\S+){0,2})$|^запусти(?: мне)? (?:приложение|программу) (\\S+(?: \\S+){0,2})$")
 

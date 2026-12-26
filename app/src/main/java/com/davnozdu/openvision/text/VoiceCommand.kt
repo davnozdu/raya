@@ -8,6 +8,9 @@ enum class VoiceCommand {
         private val stop = setOf("стоп", "хватит", "замолчи", "тихо", "отмена", "помолчи")
         /** Ends the talk, but does not cut an answer short: these words occur in answers too. */
         private val end = setOf("спасибо", "пока", "до", "свидания", "достаточно", "закончили", "закончи", "отбой", "конец", "свободна")
+        /** «Слушай, спасибо», «нет, спасибо большое», «стоп, давай»: with one of [plain] these words mean nothing more. */
+        private val soft = setOf("слушай", "большое", "огромное", "тебе", "вам", "нет", "понятно", "ясно", "ладно", "хорошо", "давай", "отлично", "супер", "понял", "поняла", "раз", "раза")
+        private val plain = setOf("спасибо", "благодарю", "стоп", "хватит")
         private val filler = setOf("рая", "да", "ну", "все", "очки", "окей", "пожалуйста", "а", "и")
 
         /** The command by its name in commands.txt. */
@@ -20,6 +23,7 @@ enum class VoiceCommand {
             return when {
                 core.isNotEmpty() && core.size <= 3 && core.all { it in stop } -> STOP
                 core.isNotEmpty() && core.size <= 4 && core != listOf("до") && core.all { it in end || it in stop } -> END
+                core.size in 2..5 && core.any { it in plain } && core.all { it in plain || it in soft || it in stop || it in end } -> if (core.any { it in stop }) STOP else END
                 words == listOf("все") || words == listOf("это", "все") || words == listOf("все", "это", "все") -> END
                 re("^(включи|открой|запусти) (камеру|видео|режим камеры)$").matches(text) -> CAMERA_ON
                 re("^(выключи|закрой|отключи|останови) (камеру|видео|режим камеры)$").matches(text) -> CAMERA_OFF

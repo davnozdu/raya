@@ -58,6 +58,7 @@ sealed interface LocalCommand {
         private val small = listOf("ноль", "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять", "десять", "одиннадцать", "двенадцать",
             "тринадцать", "четырнадцать", "пятнадцать", "шестнадцать", "семнадцать", "восемнадцать", "девятнадцать")
         private val tens = mapOf("двадцать" to 20, "тридцать" to 30, "сорок" to 40, "пятьдесят" to 50, "шестьдесят" to 60)
+        private const val PLAYED = "(музыку|песню|трек|плеер|воспроизведение|книгу|аудиокнигу|подкаст)"
         private const val SPAN = "(полчаса|полтора часа|(?:[а-я0-9]+ ){0,2}(?:минут[уы]?|час(?:а|ов)?))"
         private val timer = Regex("^(?:(?:поставь|заведи|включи|запусти|установи) )?таймер (?:на )?$SPAN$|^засеки $SPAN$")
         private val remind = Regex("^напомни через $SPAN (.+)$")
@@ -98,7 +99,9 @@ sealed interface LocalCommand {
             val text = key?.rest ?: said
             if (VoiceCommand.of(text) != null) return 0
             return when (val order = of(text)) {
-                Time, Date, Battery, Place, MissedCalls, NewMessages, is Torch, is Media, is Calm, is Wifi, is Brighter, Playing -> 0
+                Time, Date, Battery, Place, MissedCalls, NewMessages, is Torch, is Calm, is Wifi, is Brighter, Playing -> 0
+                // «Включи музыку…» may go on with whose, «останови музыку…» with when.
+                is Media -> when (order.action) { "play" -> 700; "pause" -> 300; else -> 0 }
                 is Photo, is Calendar, is Seek, is Bright, is Sleep, is Volume, is Cancel, ListReminders -> 300
                 // «Открой домашнюю…» may be the beginning of a longer name.
                 is OpenApp -> if (Slots.app(text) != null) 300 else 700
@@ -145,7 +148,7 @@ sealed interface LocalCommand {
         fun last(phrase: String) = last.containsMatchIn(ModelAnswer.plain(phrase))
 
         // «Сделай ходу» or «хода» is how the recogniser heard «сделай фото»; nobody says that by itself.
-        private val photo = Regex("^(сделай|сделать|сними|снять|снимай) (фото|фотку|фотографию|снимок)( на память)?$|^сделай ход[уа]$|^(сфотографируй|сфоткай|сфотай|щелкни)( это| на память)?$|^(фото|снимок)$")
+        private val photo = Regex("^(сделай|сделать|сними|снять|снимай) (фото|фотку|фотографию|снимок)( на память)?$|^сделай (?:ход(?:а|у|ом)|ф|фо|фот)$|^(сфотографируй|сфоткай|сфотай|щелкни)( это| на память)?$|^(фото|снимок)$")
 
         fun of(utterance: String): LocalCommand? {
             val (asked, fine) = fine(utterance)
@@ -166,8 +169,12 @@ sealed interface LocalCommand {
                     Calendar(if ("послезавтра" in text) 2 else if ("завтра" in text) 1 else 0)
                 re("^(включи|зажги|выключи|погаси|отключи) (фонарик|фонарь)( на телефоне)?$|^посвети( под ноги)?$").matches(text) -> Torch(re("^(включи|зажги|посвети)").containsMatchIn(text))
                 re("^((включи|поставь|переключи|верни)( на)? )?(следующ|предыдущ)[а-я]+ (трек|песн[юя]|композици[юя])$|^следующ(ий|ая)$").matches(text) -> Media(if ("следующ" in text) "next" else "prev")
-                re("^(поставь )?(музыку )?(на )?паузу?$").matches(text) -> Media("pause")
-                re("^(позвони|набери|звони|вызови) .+").matches(text) -> Call(text)
+                re("^(поставь )?(музыку )?(на )?пауз[ау]$|^(останови|выключи|приостанови) $PLAYED$").matches(text) -> Media("pause")
+                re("^(включи|продолжи|запусти|возобнови) $PLAYED$").matches(text) -> Media("play")
+                re("^((надо |нужно |хочу )?(позвонить|набрать)|позвони|набери|звони|вызови|перезвони|дозвонись|позвоню) .+|^\\S+( \\S+){0,2} (позвони|набери)$").matches(text) -> Call(text)
+                re("^сколько (еще |времени |минут )*(осталось |еще )(времени |минут )?(на |у |до |до конца )?таймер[а-я]*$").matches(text) -> ListReminders
+                Slots.volume(utterance) != null -> Slots.volume(utterance)?.let { Volume(it) }
+                Slots.brand(utterance) != null -> Slots.brand(utterance)?.let { OpenApp(it) }
                 else -> {
                     timer.matchEntire(text)?.let { m -> return minutes(m.groupValues[1].ifEmpty { m.groupValues[2] })?.let { Remind(it, TIMER) } }
                     remind.matchEntire(text)?.let { m -> minutes(m.groupValues[1])?.let { Remind(it, m.groupValues[2]) } } ?: particular(utterance)
