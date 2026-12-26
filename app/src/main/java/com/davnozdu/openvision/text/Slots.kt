@@ -239,8 +239,8 @@ object Slots {
     /** The names of the apps as the small model gives them, and how they are called aloud. */
     private val apps = linkedMapOf("maps" to "карт|навигатор|навигаци", "gallery" to "галере|фотографи", "browser" to "браузер|интернет|хром", "mail" to "почт|джимейл",
         "messages" to "сообщени|смс", "calendar" to "календар", "contacts" to "контакт|адресн", "music" to "музык|плеер", "calculator" to "калькулятор", "camera" to "камер",
-        "settings" to "настройк|параметр", "clock" to "час|будильник", "telegram" to "телеграм|телега|телегу|telegram", "whatsapp" to "ватсап|вацап|вотсап|whatsapp", "youtube" to "ютуб|ютьюб|ютюб|youtube",
-        "spotify" to "спотифай|spotify", "instagram" to "инстаграм|инсту|instagram", "translator" to "переводчик").mapValues { (_, v) -> re("(^| )($v)") }
+        "settings" to "настройк|параметр", "clock" to "час|будильник", "telegram" to "телеграм|телеграмм|тел[еи]грам|телега|телегу|telegram", "whatsapp" to "в[ао][тц]+с?[ау]п|уот?сап|васап|whats ?app", "youtube" to "(ю ?ть?[юу][бп]|you ?tube)(?!\\S* (мьюзик|музык|music))",
+        "spotify" to "сп[оа]тиф[аи]|spotify", "instagram" to "инст[ао]грам|инсту|инста( |$)|instagram", "translator" to "переводчик").mapValues { (_, v) -> re("(^| )($v)") }
 
     /** The app that the phrase itself names, and only it: the small model guesses. */
     fun app(phrase: String): String? = ModelAnswer.plain(phrase).let { text -> apps.entries.filter { it.value.containsMatchIn(text) }.singleOrNull()?.key }

@@ -24,9 +24,18 @@ class WeightTest {
     }
 
     @Test fun aQuestionIsHandedToGemini() {
-        assertEquals("Где находится Прага?", AssistantName.forGemini("Спроси у Джемини, где находится Прага?"))
-        for (t in listOf("Спроси у Джемини", "Спроси Джимини об этом", "Передай этот вопрос Джемини", "Отправь это Gemini", "Рая, передай Джемини этот вопрос")) assertEquals(t, "", AssistantName.forGemini(t))
-        for (t in listOf("Что такое Джемини?", "Позови Джемини", "Спроси у мамы, где Прага", "Передай маме привет")) assertEquals(t, null, AssistantName.forGemini(t))
+        fun asked(t: String) = AssistantName.order(t)
+        val prague = AssistantName.Order(AssistantName.GEMINI, "Где находится Прага?")
+        // As the recogniser really writes it.
+        for (t in listOf("Спроси у Джемини, где находится Прага?", "Спроси у Джеминь, где находится Прага?", "Просил Джеминь, где находится Прага?", "Проси у Джиминай, где находится Прага?",
+            "Спасибо Джиминай, где находится Прага?", "Спроси у Gemini, где находится Прага?", "Проси у гемень, где находится Прага?")) assertEquals(t, prague, asked(t))
+        for (t in listOf("Спроси у Джемини", "Проси Джимми не об этом.", "Спроси Джимени об этом.", "Передай этот вопрос Джемине.", "Передай это, Джиминай.", "Отправь это в джиме.", "Отправь это Gemini", "Рая, передай Джемини этот вопрос"))
+            assertEquals(t, AssistantName.Order(AssistantName.GEMINI, ""), asked(t))
+        for (t in listOf("Проси у чат GPT, где Прага?", "Проси у чат-жипити, где Прага?", "Проси у чата ГПТ, где Прага?", "Спроси у чата, где Прага?")) assertEquals(t, AssistantName.Order(AssistantName.CHATGPT, "Где Прага?"), asked(t))
+        for (t in listOf("Передай этот вопрос чат от GPT.", "Передай этот вопрос чату GPT.")) assertEquals(t, AssistantName.Order(AssistantName.CHATGPT, ""), asked(t))
+        for (t in listOf("Что такое Джемини?", "Позови Джемини", "Спроси у мамы, где Прага", "Передай маме привет", "Отправь это в чат", "Спасибо, а где Прага?", "Спасибо")) assertEquals(t, null, asked(t))
+        for (t in listOf("Позови Джимини.", "Позови Джиминай.", "Джеминь", "Открой Gemini")) assertEquals(t, AssistantName.GEMINI, AssistantName.of(t))
+        for (t in listOf("Позови чат GPT.", "Позови чат G5.", "Чат-жипити")) assertEquals(t, AssistantName.CHATGPT, AssistantName.of(t))
         assertEquals("Какая погода в Праге?\nА в Брно?", AssistantName.whole(listOf("Какая погода в Праге?", "А в Брно?")))
         assertEquals("Где Прага?", AssistantName.whole(listOf("Включи свет", "Где Прага?")))
         assertEquals("", AssistantName.whole(emptyList()))

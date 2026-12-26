@@ -216,6 +216,13 @@ class TextTest {
         assertEquals("Госуслуги", at("Госуслуги"))
         assertEquals("WhatsApp Business", at("whatsapp"))
         for (t in listOf("окно", "дверь", "Google", "")) assertNull(t, at(t))
+        val more = labels + listOf("YouTube", "YouTube Music", "Steam", "Claude", "DeepSeek", "Google Photos", "PayPal", "MacroDroid", "Plex", "Plexamp", "Chrome", "Home Assistant", "Gmail", "Kodi", "Booking.com", "Moon+ Reader", "Lidl Plus")
+        for ((name, label) in listOf("ютюб" to "YouTube", "ютуп" to "YouTube", "ютуб мьюзик" to "YouTube Music", "стим" to "Steam", "клод" to "Claude", "клауд" to "Claude", "дип сик" to "DeepSeek", "гугл фото" to "Google Photos", "пэйпэл" to "PayPal",
+            "макро дроид" to "MacroDroid", "плекс" to "Plex", "хром" to "Chrome", "хоум ассистант" to "Home Assistant", "телегу" to null, "вотцап" to "WhatsApp Business", "джимейл" to "Gmail", "револютом" to "Revolut", "Пейпл" to "PayPal", "Google фото" to "Google Photos", "YouTube Music" to "YouTube Music", "Google Maps" to "Google Maps", "букинг" to "Booking.com"))
+            assertEquals(name, label, AppName.find(name, more)?.let { more[it] }.takeIf { label != null })
+        assertEquals(LocalCommand.OpenApp("youtube"), LocalCommand.of("Открой ютюб"))
+        assertEquals(LocalCommand.OpenApp("youtube music"), LocalCommand.of("Открой YouTube Music."))
+        for (t in listOf("окно", "дверь", "Google", "книгу", "холодильник", "бутылку", "машину", "шторы", "секрет", "")) assertNull(t, AppName.find(t, more))
     }
 
     @Test fun smallPrintIsReadFromTheBestPicture() {

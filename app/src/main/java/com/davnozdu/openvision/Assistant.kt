@@ -550,19 +550,21 @@ class Assistant(
 
     private fun locked() = context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
 
-    /** The question itself goes to the Gemini app, in the way it takes a shared text: within its own subscription. false: there is nothing to ask. */
-    private fun toGemini(question: String): Boolean {
-        val text = question.ifEmpty { AssistantName.whole(state.value.lines.filter { it.fromUser }.map { it.text }) }
+    /** The question itself goes to the app of Gemini or ChatGPT, in the way it takes a shared text: within its own subscription. false: there is nothing to ask. */
+    private fun handOn(order: AssistantName.Order): Boolean {
+        val gemini = order.whom == AssistantName.GEMINI
+        val name = if (gemini) "Джемини" else "Чат ГПТ"
+        val text = order.question.ifEmpty { AssistantName.whole(state.value.lines.filter { it.fromUser }.map { it.text }) }
         if (text.isEmpty()) return false
         dialog = false
-        Log.i(TAG, "a question for Gemini")
+        Log.i(TAG, "a question for ${order.whom}")
         run {
             fulfilled = true
             try {
-                context.startActivity(android.content.Intent(android.content.Intent.ACTION_SEND).setPackage("com.google.android.apps.bard").setType("text/plain")
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_SEND).setPackage(if (gemini) "com.google.android.apps.bard" else "com.openai.chatgpt").setType("text/plain")
                     .putExtra(android.content.Intent.EXTRA_TEXT, text).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-                if (locked()) say("Вопрос ждёт в Джемини. Разблокируйте телефон.") else speaker.done()
-            } catch (e: RuntimeException) { Log.w(TAG, "Gemini not opened", e); say("Приложение Джемини не открылось.") }
+                if (locked()) say("Вопрос ждёт, разблокируйте телефон.") else speaker.done()
+            } catch (e: RuntimeException) { Log.w(TAG, "not opened", e); say("Приложение $name не открылось.") }
         }
         return true
     }
@@ -733,10 +735,10 @@ class Assistant(
         ordered = key == Keyword.ORDER
         val text = found?.rest ?: said
         fulfilled = false
-        AssistantName.forGemini(text)?.let { if (!toGemini(it)) run { fulfilled = true; say("Сначала задайте вопрос, и я передам его.") }; return }
+        AssistantName.order(text)?.let { if (!handOn(it)) run { fulfilled = true; say("Сначала задайте вопрос, и я передам его.") }; return }
         when (AssistantName.of(text)) {
             // Right after a question the same question goes along; its window needs an unlocked phone, its voice does not.
-            AssistantName.GEMINI -> { if (!locked() && SystemClock.elapsedRealtime() - askedAt < RECENT_MS && toGemini("")) return; hand(Callee.GEMINI); return }
+            AssistantName.GEMINI -> { if (!locked() && SystemClock.elapsedRealtime() - askedAt < RECENT_MS && handOn(AssistantName.Order(AssistantName.GEMINI, ""))) return; hand(Callee.GEMINI); return }
             AssistantName.CHATGPT -> { hand(Callee.CHATGPT); return }
             null -> Unit
         }
