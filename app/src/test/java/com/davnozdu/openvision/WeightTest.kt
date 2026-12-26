@@ -1,5 +1,6 @@
 package com.davnozdu.openvision
 
+import com.davnozdu.openvision.text.AssistantName
 import com.davnozdu.openvision.text.FollowUp
 import com.davnozdu.openvision.text.Weight
 import org.junit.Assert.assertEquals
@@ -20,6 +21,15 @@ class WeightTest {
         assertEquals(true, Weight.deep("А если взять подешевле?", true))
         assertEquals(false, Weight.deep("А если взять подешевле?", false))
         assertEquals(false, Weight.deep("Сколько это стоит?", true))
+    }
+
+    @Test fun aQuestionIsHandedToGemini() {
+        assertEquals("Где находится Прага?", AssistantName.forGemini("Спроси у Джемини, где находится Прага?"))
+        for (t in listOf("Спроси у Джемини", "Спроси Джимини об этом", "Передай этот вопрос Джемини", "Отправь это Gemini", "Рая, передай Джемини этот вопрос")) assertEquals(t, "", AssistantName.forGemini(t))
+        for (t in listOf("Что такое Джемини?", "Позови Джемини", "Спроси у мамы, где Прага", "Передай маме привет")) assertEquals(t, null, AssistantName.forGemini(t))
+        assertEquals("Какая погода в Праге?\nА в Брно?", AssistantName.whole(listOf("Какая погода в Праге?", "А в Брно?")))
+        assertEquals("Где Прага?", AssistantName.whole(listOf("Включи свет", "Где Прага?")))
+        assertEquals("", AssistantName.whole(emptyList()))
     }
 
     @Test fun theTalkEndsByAWord() {

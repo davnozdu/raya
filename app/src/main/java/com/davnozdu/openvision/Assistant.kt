@@ -548,6 +548,25 @@ class Assistant(
         scope.launch { remember() }
     }
 
+    private fun locked() = context.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+
+    /** The question itself goes to the Gemini app, in the way it takes a shared text: within its own subscription. false: there is nothing to ask. */
+    private fun toGemini(question: String): Boolean {
+        val text = question.ifEmpty { AssistantName.whole(state.value.lines.filter { it.fromUser }.map { it.text }) }
+        if (text.isEmpty()) return false
+        dialog = false
+        Log.i(TAG, "a question for Gemini")
+        run {
+            fulfilled = true
+            try {
+                context.startActivity(android.content.Intent(android.content.Intent.ACTION_SEND).setPackage("com.google.android.apps.bard").setType("text/plain")
+                    .putExtra(android.content.Intent.EXTRA_TEXT, text).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                if (locked()) say("Вопрос ждёт в Джемини. Разблокируйте телефон.") else speaker.done()
+            } catch (e: RuntimeException) { Log.w(TAG, "Gemini not opened", e); say("Приложение Джемини не открылось.") }
+        }
+        return true
+    }
+
     /** «Позови Джемини»: the glasses' microphone must be free before the other one takes it. */
     private fun hand(callee: Callee) {
         dialog = false
@@ -714,8 +733,10 @@ class Assistant(
         ordered = key == Keyword.ORDER
         val text = found?.rest ?: said
         fulfilled = false
+        AssistantName.forGemini(text)?.let { if (!toGemini(it)) run { fulfilled = true; say("Сначала задайте вопрос, и я передам его.") }; return }
         when (AssistantName.of(text)) {
-            AssistantName.GEMINI -> { hand(Callee.GEMINI); return }
+            // Right after a question the same question goes along; its window needs an unlocked phone, its voice does not.
+            AssistantName.GEMINI -> { if (!locked() && SystemClock.elapsedRealtime() - askedAt < RECENT_MS && toGemini("")) return; hand(Callee.GEMINI); return }
             AssistantName.CHATGPT -> { hand(Callee.CHATGPT); return }
             null -> Unit
         }
@@ -1289,8 +1310,11 @@ class Assistant(
     /** This question is a hard one, and the one before it was. */
     @Volatile private var deep = false
     private var deepBefore = false
+    /** When the AI was last asked something. */
+    private var askedAt = -RECENT_MS
 
     private suspend fun converse(question: String, photo: Photo? = null, note: String = "", onText: (String) -> Unit) {
+        askedAt = SystemClock.elapsedRealtime()
         if (noKey()) return
         tools.phone.heard(question)
         val talk = startedAt
@@ -1547,6 +1571,8 @@ ${if (tools.phone.on) "Просят позвонить: сразу найди н
         private const val VIDEO_MS = 30_000L
         /** For the server of a live broadcast to take it, with a second try. */
         private const val AIR_MS = 25_000L
+        /** So long after a question another assistant is called because of it. */
+        private const val RECENT_MS = 120_000L
         private const val THINKING_MS = 4_000L
         /** So long a hard question may take: thinking and several searches. */
         private const val DEEP_MS = 60_000L
