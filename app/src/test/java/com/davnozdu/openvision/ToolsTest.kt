@@ -92,6 +92,16 @@ class ToolsTest {
         for (t in listOf("Позвони маме, если будет дождь", "Позвони папе", "Не звони маме", "Позвони", "Позвони 112")) assertEquals(t, emptyList<String>(), called(t, mum, mumCzech))
     }
 
+    /** As it was really heard on 26 December 2026. */
+    @Test fun aMisheardWordStillFindsThePerson() {
+        val all = arrayOf(mumCzech, Whom.Entry("Мама Нидерланды", "+31201234567", "Домашний"), Whom.Entry("Мама Нидерланды", "+31612345678", "Мобильный"), Whom.Entry("Мама Саши", "89271234567"))
+        for (t in listOf("Позвони, мама пехе.", "позвони, мама Чехи.", "Позвони мама Чехии")) assertEquals(t, listOf(mumCzech.number), called(t, *all))
+        assertEquals(listOf("+31612345678"), called("Позвони маме в Голландию", *all))
+        assertEquals(listOf("89271234567"), called("Позвони маме Саши", *all))
+        assertEquals(3, called("Позвони маме", *all).size)
+        for (t in listOf("Позвони маме завтра", "Позвони маме вечером", "Позвони маме тихо", "Позвони маме если дождь", "Позвони папе пехе", "Позвони пехе")) assertEquals(t, emptyList<String>(), called(t, *all))
+    }
+
     @Test fun oneOfSeveralNumbers() {
         val work = mum.copy(number = "+420600000002", type = "Рабочий")
         val other = mum.copy(number = "+420600000003", type = "Другой")

@@ -18,6 +18,7 @@ object Whom {
         Triple("украина", Regex("украин.*|ua|ukraine"), "380"),
         Triple("словакия", Regex("словаки[яиюе]|словацк.*|sk|slovakia"), "421"),
         Triple("германия", Regex("германи[яиюе]|немецк.*|germany"), "49"),
+        Triple("нидерланды", Regex("нидерланд.*|голланд.*|nl|netherlands|holland"), "31"),
         Triple("польша", Regex("польш[аеиу]|польск.*|poland"), "48"),
     )
     private fun country(word: String) = countries.firstOrNull { it.second.matches(word) }
@@ -56,12 +57,46 @@ object Whom {
         if (!asksToCall(question)) return emptyList()
         val said = said(question)
         if (said.isEmpty()) return emptyList()
-        val fit = contacts.filter { e -> said.all { fits(e, it) } && words(e.name).any { n -> said.any { same(n, it) } } }
+        val fit = contacts.filter { e -> said.all { fits(e, it) } && words(e.name).any { n -> said.any { same(n, it) } } }.ifEmpty { misheard(said, contacts) }
         // «Мама» is «Мама» and not «Мама Чехия», when both are there.
         val full = fit.filter { names(it.name, said) }
         val longest = full.maxOfOrNull { words(it.name).size }
         val people = (if (longest == null) fit else full.filter { words(it.name).size == longest }).groupBy { it.name.trim().lowercase() }.values
         return people.map { if (people.size == 1) number(it, recent) else it.first() }
+    }
+
+    /** «Мама пехе» is how the recogniser heard «мама Чехии». One word may be wrong, when the others name the person, and only if it sounds
+     * clearly more like this contact than like any other of them. */
+    private fun misheard(said: List<String>, contacts: List<Entry>): List<Entry> {
+        val near = contacts.mapNotNull { e ->
+            val wrong = said.filter { !fits(e, it) }.singleOrNull()?.takeIf { it.length >= 3 } ?: return@mapNotNull null
+            val name = words(e.name)
+            if (name.none { n -> said.any { it != wrong && same(n, it) } }) return@mapNotNull null
+            val far = name.filter { n -> n.length >= 4 && said.none { same(n, it) } }.minOfOrNull { unlike(it, wrong) } ?: return@mapNotNull null
+            e to far
+        }
+        val best = near.minByOrNull { it.second }?.takeIf { it.second <= 0.4 } ?: return emptyList()
+        val person = best.first.name.trim().lowercase()
+        if (near.any { it.first.name.trim().lowercase() != person && it.second < best.second + 0.2 }) return emptyList()
+        return near.map { it.first }.filter { it.name.trim().lowercase() == person }
+    }
+
+    /** From 0, the same, to 1. The ending counts little, and one vowel is easily taken for another. */
+    internal fun unlike(name: String, heard: String) = (name.length - 1..name.length).minOf { n -> distance(name.take(n), heard) / maxOf(n, heard.length) }
+
+    private fun distance(a: String, b: String): Double {
+        val vowels = "аеиоуыэюя"
+        var row = DoubleArray(b.length + 1) { it.toDouble() }
+        for (i in a.indices) {
+            val next = DoubleArray(b.length + 1)
+            next[0] = i + 1.0
+            for (j in b.indices) {
+                val swap = if (a[i] == b[j]) 0.0 else if (a[i] in vowels && b[j] in vowels) 0.5 else 1.0
+                next[j + 1] = minOf(row[j] + swap, row[j + 1] + 1, next[j] + 1)
+            }
+            row = next
+        }
+        return row[b.length]
     }
 
     /** Which of the numbers of one person: the usual one, the one of the last call, the mobile one. */

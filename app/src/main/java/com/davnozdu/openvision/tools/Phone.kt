@@ -1,7 +1,6 @@
 package com.davnozdu.openvision.tools
 
 import android.annotation.SuppressLint
-import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
@@ -11,7 +10,6 @@ import android.provider.ContactsContract.CommonDataKinds.Phone as Numbers
 import android.provider.ContactsContract.PhoneLookup
 import android.provider.CallLog.Calls
 import android.provider.Telephony.Sms
-import android.telecom.PhoneAccountHandle
 import android.telecom.TelecomManager
 import android.util.Log
 import com.davnozdu.openvision.Settings
@@ -97,33 +95,9 @@ class Phone(private val context: Context, private val settings: Settings) {
         return "Ещё не набрано. Спроси одной короткой фразой, позвонить ли: ${one.name}" + (if (known != null) ". Номер не называй" else ", номер $number") + ". После согласия вызови call ещё раз с номером $number"
     }
 
+    /** Goes out with the main SIM card of the phone's settings, as the owner wants it. */
     @SuppressLint("MissingPermission") // [on] has checked it
-    suspend fun place(number: String) {
-        val card = withContext(Dispatchers.IO) { card(number) }
-        Log.i("Phone", if (card == null) "the phone chooses the SIM card" else "the SIM card of the last call to this number")
-        val how = Bundle().apply { if (card != null) putParcelable(TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, card) }
-        context.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", number, null), how)
-    }
-
-    /** With two SIM cards the phone may stop and ask which one. It is told the one that this number was last called with. A number never
-     * called before is left to the main card of the settings, and a card that is no longer there the phone itself passes over. */
-    private fun card(number: String): PhoneAccountHandle? = try {
-        val order = Bundle().apply {
-            putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "${Calls.DATE} DESC")
-            putInt(ContentResolver.QUERY_ARG_LIMIT, 500)
-            putString(ContentResolver.QUERY_ARG_SQL_SELECTION, "${Calls.TYPE} = ${Calls.OUTGOING_TYPE}")
-        }
-        context.contentResolver.query(Calls.CONTENT_URI, arrayOf(Calls.NUMBER, Calls.PHONE_ACCOUNT_COMPONENT_NAME, Calls.PHONE_ACCOUNT_ID), order, null)?.use {
-            var found: PhoneAccountHandle? = null
-            while (found == null && it.moveToNext()) {
-                if (!Whom.sameNumber(it.getString(0).orEmpty(), number)) continue
-                // Calls of messengers stand in the same list.
-                val service = ComponentName.unflattenFromString(it.getString(1).orEmpty())?.takeIf { s -> s.packageName == "com.android.phone" } ?: continue
-                found = it.getString(2)?.let { id -> PhoneAccountHandle(service, id) }
-            }
-            found
-        }
-    } catch (e: RuntimeException) { Log.w("Phone", "the SIM card not found out", e); null }
+    fun place(number: String) = context.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", number, null), Bundle())
 
     private fun contacts(name: String): List<String> {
         // «Позвони Маме»: the ending of a name changes, its beginning hardly does.
