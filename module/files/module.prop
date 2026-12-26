@@ -1,7 +1,7 @@
 id=ochki_camera
-name=Рая: камера для ИИ
-version=0.15
+name=Рая: камера для ИИ (бета)
+version=0.15-beta
 versionCode=15
 author=davnozdu
-description=Вместо задней камеры телефона выбранные приложения получают камеру очков Ray-Ban Meta, пока очки надеты. Приложения выбираются в приложении «Рая». ARM64, Zygisk.
+description=Дополнение к приложению «Рая» (сначала поставьте его): вызов касанием очков и наушников, «Hey Meta», камера очков Ray-Ban Meta в Gemini и ChatGPT, быстрый перенос снятого. Настройки в приложении. После установки перезагрузите телефон. ARM64, Zygisk.
 updateJson=https://github.com/davnozdu/raya/releases/download/apk/raya-camera.json

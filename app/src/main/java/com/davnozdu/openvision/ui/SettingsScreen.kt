@@ -199,6 +199,12 @@ private fun Update(settings: Settings) {
     Card {
         Item(Icons.Info, "Версия", BuildConfig.VERSION_NAME, onClick = null)
         Divider()
+        for ((name, page) in listOf("Как пользоваться" to "blob/main/docs/guide.md", "Сообщить об ошибке" to "issues")) {
+            Item(Icons.Note, name, "") {
+                try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/davnozdu/raya/$page"))) } catch (_: ActivityNotFoundException) { }
+            }
+            Divider()
+        }
         Toggle("Обновлять автоматически", settings.autoUpdate) { settings.autoUpdate = it; Updates.schedule(context) }
         Divider()
         Item(Icons.Info, if (build == null) "Проверить обновление" else "Установить обновление", state) {
@@ -213,6 +219,7 @@ private fun Update(settings: Settings) {
             }
         }
     }
+    Note("Это бета-версия: что-то может работать не так. В сообщении об ошибке не пишите ключи и личные данные, его видят все.")
     Note("Новая сборка ставится сама раз в сутки: на зарядке, по Wi-Fi и когда очки не подключены. Первую установку Android попросит подтвердить.")
 }
 

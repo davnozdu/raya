@@ -14,7 +14,7 @@ android {
         minSdk = 31
         targetSdk = 36
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "0.1.$versionCode"
+        versionName = "0.2.0-beta ($versionCode)"
         ndk { abiFilters += "arm64-v8a" }
         // Change together with tools/models.sha256: the models are unpacked again.
         buildConfigField("String", "MODELS_VERSION", "\"1\"")

@@ -75,4 +75,4 @@ jobs:
           gh release view apk >/dev/null 2>&1 || gh release create apk --prerelease -t "Последняя сборка" -n ""
           gh release upload apk raya.apk --clobber
           gh release upload apk raya.json --clobber
-          gh release edit apk -n "Сборка ${GITHUB_RUN_NUMBER}, ${GITHUB_SHA}"
+          gh release edit apk -n "Сборка ${GITHUB_RUN_NUMBER}, ${GITHUB_SHA}. Выходит сама после каждой правки и проверена меньше, чем [бета](https://github.com/davnozdu/raya/releases/tag/v0.2.0-beta). Как поставить и пользоваться: [руководство](https://github.com/davnozdu/raya/blob/main/docs/guide.md)."
