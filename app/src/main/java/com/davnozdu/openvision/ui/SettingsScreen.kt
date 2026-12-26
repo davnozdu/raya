@@ -645,6 +645,8 @@ private fun Talk(settings: Settings) {
         Field("Обращения через запятую", settings.wakePhrases) { settings.wakePhrases = it }
     }
     val context = LocalContext.current
+    Card { Toggle("Слышать только мой голос", settings.onlyMe) { settings.onlyMe = it } }
+    Note("Нужен модуль NoiseAnd с вашим образцом голоса. Чужая речь замолкает примерно через секунду, короткие чужие фразы проходят. Переводчик, конспект, диктофон и видео слышат всех. Если «Рая» обрывает вас самих, выключите.")
     Card { Toggle("Показывать разговор на экране", settings.panel) {
         settings.panel = it
         if (it && !android.provider.Settings.canDrawOverlays(context))

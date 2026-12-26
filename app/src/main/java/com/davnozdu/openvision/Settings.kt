@@ -162,6 +162,8 @@ class Settings(context: Context) {
     var bargeIn by flag("barge_in", true)
     /** After an answer the next question needs no call. */
     var goOn by flag("go_on", true)
+    /** Strangers are not heard at all in a talk with her; takes effect with the next talk. Needs NoiseAnd with the owner's voice in it. */
+    var onlyMe by flag("only_me", true)
     var goOnSeconds by number("go_on_seconds", 12)
     /** The talk is seen in a small window over the other apps. */
     var panel by flag("panel", true)

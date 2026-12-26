@@ -130,6 +130,17 @@ class AssistantService : LifecycleService() {
             // She plays nothing: a watch or a car would show a player for ever. She stands there, paused, only while there is a headset to be touched.
             launch { GestureService.near.collect { near -> buttons?.isActive = near ?: true } }
             ready = models to settings
+            // The phone's noise suppression (NoiseAnd) knows its owner's voice. In a talk with her strangers are silenced, but a translation,
+            // a meeting, a dictaphone and a film are about everybody.
+            var heard = ""
+            fun hear(whom: String) {
+                if (whom == heard) return
+                heard = whom
+                try { android.system.Os.setenv("NOISEAND_GATE", whom, true) } catch (e: android.system.ErrnoException) { Log.w("AssistantService", "gate", e) }
+            }
+            hear("mild")
+            launch { Assistant.state.map { (it.translating || it.meeting || it.dictating != 0L || it.recording || it.onAir.isNotEmpty()) to it.stage }.distinctUntilChanged()
+                .collect { (all, _) -> hear(if (all) "open" else if (settings.onlyMe) "full" else "mild") } }
             panel = TalkPanel(this@AssistantService, lifecycleScope, settings)
             getSystemService(AudioManager::class.java).addOnModeChangedListener(mainExecutor, ringing)
             launch {
