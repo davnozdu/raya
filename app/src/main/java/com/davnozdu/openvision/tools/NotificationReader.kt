@@ -19,7 +19,7 @@ class NotificationReader : NotificationListenerService() {
             val text = (extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
             if (title.isEmpty() && text.isEmpty()) null else "${Device.time(n.postTime)}, $app, $title: ${Phone.withoutCodes(text).take(500)}"
         }
-        .filter { line -> from.isBlank() || Phone.words(from).any { w -> Phone.words(line).any { Phone.same(w, it) } } }
+        .filter { line -> from.isBlank() || Whom.words(from).any { w -> Whom.words(line).any { Whom.same(w, it) } } }
         .take(12)
 
     companion object {
