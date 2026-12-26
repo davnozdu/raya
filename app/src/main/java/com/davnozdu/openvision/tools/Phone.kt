@@ -5,27 +5,39 @@ import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.ContactsContract.CommonDataKinds.Phone as Numbers
 import android.provider.ContactsContract.PhoneLookup
 import android.provider.CallLog.Calls
 import android.provider.Telephony.Sms
 import android.telecom.TelecomManager
+import android.util.Log
 import com.davnozdu.openvision.Settings
+import com.davnozdu.openvision.text.Whom
+import com.davnozdu.openvision.text.Whom.Entry
+import com.davnozdu.openvision.text.Whom.asksToCall
+import com.davnozdu.openvision.text.Whom.declines
+import com.davnozdu.openvision.text.Whom.no
+import com.davnozdu.openvision.text.Whom.same
+import com.davnozdu.openvision.text.Whom.stem
+import com.davnozdu.openvision.text.Whom.words
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-/** Contacts, calls and messages, for an owner who allowed it. A call is placed only when the owner has named the contact in
- * full or has said «да»: the app checks that, not the model, which may mishear or be talked into it by a message that it reads. */
+/** Contacts, calls and messages, for an owner who allowed it. A call is placed only when the owner's own words lead to
+ * one contact or the owner has said «да»: the app checks that, not the model, which may mishear or be talked into it by a message that it reads. */
 class Phone(private val context: Context, private val settings: Settings) {
-    private data class Call(val number: String, val name: String)
     private var question = ""
-    /** Offered in the last answer. */
-    private var offered: Call? = null
-    /** What the owner has just agreed to. */
-    private var agreed: Call? = null
+    /** Asked about in the last answer: one person for «да», several to choose from. */
+    private var offered = listOf<Entry>()
+        set(value) { field = value; offeredAt = SystemClock.elapsedRealtime() }
+    private var offeredAt = 0L
     /** To be dialled as soon as the talk has freed the glasses' microphone. */
-    private var dial: Call? = null
+    private var dial: Entry? = null
+
+    /** She has asked whom to call or whether to. */
+    val asking get() = offered.isNotEmpty()
 
     val on get() = Access.PHONE.on(context, settings)
 
@@ -34,13 +46,33 @@ class Phone(private val context: Context, private val settings: Settings) {
         // «Позвони маме. — По какому номеру? — По чешскому»: the two belong together.
         val clarifies = asksToCall(this.question) && !asksToCall(question) && words(question).let { all -> all.size <= 6 && all.none { it in no } }
         this.question = if (clarifies) this.question + " " + question else question
-        agreed = offered?.takeIf { agrees(question) }
-        offered = null
+        offered = emptyList()
         dial = null
     }
 
+    enum class Reply { CALL, NO, ELSE }
+
+    /** The very next words after her question about a call are understood on the phone, without the AI. For [Reply.CALL] see [takeCall]. */
+    fun replied(text: String): Reply {
+        // A «да» long after the question is about something else.
+        val asked = offered.takeIf { SystemClock.elapsedRealtime() - offeredAt < OFFER_MS }.orEmpty()
+        offered = emptyList()
+        dial = null
+        if (asked.isEmpty()) return Reply.ELSE
+        if (declines(text)) return Reply.NO
+        dial = if (asked.size == 1) asked[0].takeIf { Whom.agrees(text, it) } else Whom.choose(text, asked)
+        return if (dial != null) Reply.CALL else Reply.ELSE
+    }
+
+    /** The question about several people, which [replied] waits for. */
+    fun choice(text: String, people: List<Entry>): String {
+        question = text
+        offered = people
+        return "Кому позвонить: " + people.dropLast(1).joinToString(", ") { it.name } + " или " + people.last().name + "?"
+    }
+
     /** The call agreed to in this turn, once. */
-    fun takeCall(): Pair<String, String>? = dial?.let { it.number to it.name }.also { dial = null }
+    fun takeCall(): Entry? = dial.also { dial = null }
 
     suspend fun run(name: String, args: JSONObject): String = withContext(Dispatchers.IO) {
         if (!on) return@withContext "Доступ к звонкам и SMS выключен. Его включают в настройках «Раи», раздел «Доступ к телефону»"
@@ -55,16 +87,16 @@ class Phone(private val context: Context, private val settings: Settings) {
     private fun call(text: String, name: String): String {
         val number = number(text) ?: return "Это не номер телефона. Найди его через find_contact"
         // The name comes from the contacts, so that the owner hears who will really be called.
-        val known = nameOf(number) ?: name.ifBlank { number }
-        if (agreed?.number == number || namedOutright(number)) { agreed = null; dial = Call(number, known); return "Набираю" }
-        offered = Call(number, known)
-        return "Ещё не набрано. Спроси одной фразой, позвонить ли: $known, номер $number. После согласия вызови call ещё раз с тем же номером"
+        val known = nameOf(number)
+        val one = Entry(known ?: name.ifBlank { number }, number)
+        if (meant(question).singleOrNull()?.let { Whom.sameNumber(it.number, number) } == true) { dial = one; return "Набираю" }
+        offered = listOf(one)
+        // Nobody knows the numbers of the contacts by heart; one that was dictated is read back, for it may be misheard.
+        return "Ещё не набрано. Спроси одной короткой фразой, позвонить ли: ${one.name}" + (if (known != null) ". Номер не называй" else ", номер $number") + ". После согласия вызови call ещё раз с номером $number"
     }
 
     @SuppressLint("MissingPermission") // [on] has checked it
     fun place(number: String) = context.getSystemService(TelecomManager::class.java).placeCall(Uri.fromParts("tel", number, null), Bundle())
-
-    private class Entry(val name: String, val number: String, val type: String)
 
     private fun contacts(name: String): List<String> {
         // «Позвони Маме»: the ending of a name changes, its beginning hardly does.
@@ -72,29 +104,28 @@ class Phone(private val context: Context, private val settings: Settings) {
         return found.take(10).map { "${it.name}: ${it.number} (${it.type})" }
     }
 
-    /** «Позвони маме» is consent enough when it can mean only one number: «Мама» and not «Мама Чехия», which would have been said in full. */
-    private fun namedOutright(number: String) = outright(question)?.number == number
-
-    private fun outright(question: String): Entry? {
-        if (!asksToCall(question)) return null
-        val said = words(question)
-        val fit = said.flatMap { find(stem(it)) }.filter { names(it.name, said) }.distinctBy { it.number }
-        val longest = fit.maxOfOrNull { words(it.name).size } ?: return null
-        val best = fit.filter { words(it.name).size == longest }
-        return best.singleOrNull()
-            // One person with several numbers: «мобильный», «рабочий».
-            ?: best.takeIf { all -> all.distinctBy { it.name }.size == 1 }?.filter { e -> words(e.type).any { t -> said.any { same(t, it) } } }?.singleOrNull()
+    private fun meant(question: String): List<Entry> {
+        if (!asksToCall(question)) return emptyList()
+        val near = Whom.said(question).flatMap { find(stem(it)) }.distinct()
+        return Whom.pick(question, near, ::lastNumbers)
     }
 
     fun ordered(question: String) = asksToCall(question)
 
-    /** Number and name, when the phone can tell by itself who is meant. Every word must have its place: «позвони маме, если…» is not simple. */
-    suspend fun whom(question: String): Pair<String, String>? = withContext(Dispatchers.IO) {
-        if (!on) return@withContext null
-        val entry = outright(question) ?: return@withContext null
-        val known = words(entry.name) + words(entry.type)
-        val rest = words(question).filter { w -> w !in order && w !in polite && known.none { same(it, w) } }
-        if (rest.isEmpty()) entry.number to entry.name else null
+    /** One: this one is called. Several: the owner is asked. None: the phone cannot tell by itself. */
+    suspend fun whom(question: String): List<Entry> = withContext(Dispatchers.IO) {
+        val began = System.nanoTime()
+        (if (on) meant(question) else emptyList()).also { Log.i("Phone", "people found for the call: ${it.size}, ${(System.nanoTime() - began) / 1_000_000} ms") }
+    }
+
+    private fun lastNumbers(): List<String> {
+        val out = mutableListOf<String>()
+        val order = Bundle().apply {
+            putString(ContentResolver.QUERY_ARG_SQL_SORT_ORDER, "${Calls.DATE} DESC")
+            putInt(ContentResolver.QUERY_ARG_LIMIT, 300)
+        }
+        context.contentResolver.query(Calls.CONTENT_URI, arrayOf(Calls.NUMBER), order, null)?.use { while (it.moveToNext() && out.size < 300) it.getString(0)?.let(out::add) }
+        return out
     }
 
     suspend fun missedAloud(): String = withContext(Dispatchers.IO) {
@@ -131,12 +162,13 @@ class Phone(private val context: Context, private val settings: Settings) {
 
     private fun find(text: String): List<Entry> {
         if (text.isEmpty()) return emptyList()
-        val out = LinkedHashMap<String, Entry>()
+        val out = LinkedHashMap<Pair<String, String>, Entry>()
         context.contentResolver.query(Uri.withAppendedPath(Numbers.CONTENT_FILTER_URI, Uri.encode(text)),
-            arrayOf(Numbers.DISPLAY_NAME, Numbers.NUMBER, Numbers.TYPE, Numbers.LABEL), null, null, null)?.use {
+            arrayOf(Numbers.DISPLAY_NAME, Numbers.NUMBER, Numbers.TYPE, Numbers.LABEL, Numbers.IS_SUPER_PRIMARY), null, null, null)?.use {
             while (it.moveToNext() && out.size < 300) {
                 val number = number(it.getString(1).orEmpty()) ?: continue
-                out.putIfAbsent(number, Entry(it.getString(0).orEmpty(), number, Numbers.getTypeLabel(context.resources, it.getInt(2), it.getString(3)).toString()))
+                val name = it.getString(0).orEmpty()
+                out.putIfAbsent(name to number, Entry(name, number, Numbers.getTypeLabel(context.resources, it.getInt(2), it.getString(3)).toString(), it.getInt(4) != 0))
             }
         }
         return out.values.toList()
@@ -184,30 +216,9 @@ class Phone(private val context: Context, private val settings: Settings) {
     }
 
     companion object {
-        private val yes = setOf("да", "ага", "угу", "давай", "звони", "позвони", "набирай", "набери", "конечно", "верно", "подтверждаю", "yes")
-        private val no = setOf("нет", "не", "отмена", "отмени", "стоп", "подожди", "погоди", "другой", "другому", "другая")
-        internal fun agrees(text: String): Boolean {
-            val words = Regex("\\p{L}+").findAll(text.lowercase()).map { it.value }.toList()
-            return words.size <= 6 && words.any { it in yes } && words.none { it in no }
-        }
-
+        private const val OFFER_MS = 60_000L
         /** Digits only: codes with * and # do things to the phone and the bill. */
         internal fun number(text: String): String? = text.filterNot { it.isWhitespace() || it in "-().\u00a0" }.takeIf { Regex("\\+?\\d{3,15}").matches(it) }
-
-        internal fun words(text: String) = Regex("[\\p{L}\\p{N}]{2,}").findAll(text.lowercase().replace('ё', 'е')).map { it.value }.toList()
-        internal fun stem(word: String) = word.take(maxOf(2, word.length - 2))
-
-        /** Whether [said] is the [name] in some case: «мама» and «маме», «чехия» and «чехию». */
-        internal fun same(name: String, said: String): Boolean {
-            if (name == said) return true
-            val common = name.commonPrefixWith(said).length
-            return common >= maxOf(2, name.length - 2, minOf(3, name.length - 1)) && said.length <= name.length + if (name.length <= 3) 0 else 2
-        }
-        internal fun names(name: String, said: List<String>) = words(name).let { all -> all.isNotEmpty() && all.all { w -> said.any { same(w, it) } } }
-
-        private val order = setOf("позвони", "позвоните", "позвонить", "звони", "набери", "наберите", "набрать", "вызови", "соедини", "звякни", "дозвонись", "перезвони")
-        private val polite = setOf("рая", "пожалуйста", "мне", "ну", "давай", "окей", "на", "по", "номер", "сейчас")
-        internal fun asksToCall(text: String) = words(text).let { all -> all.size <= 12 && all.any { it in order } && all.none { it in no } }
 
         /** Codes from banks and sites open accounts: they do not leave the phone. */
         internal fun withoutCodes(text: String): String {
@@ -218,7 +229,7 @@ class Phone(private val context: Context, private val settings: Settings) {
 
         val LIST = """[
 {"type":"function","function":{"name":"find_contact","description":"Найти номер телефона в контактах.","parameters":{"type":"object","properties":{"name":{"type":"string","description":"Имя в именительном падеже"}},"required":["name"]}}},
-{"type":"function","function":{"name":"call","description":"Позвонить по номеру из find_contact или продиктованному пользователем. Если пользователь назвал контакт точно, звонок начнётся сразу, иначе инструмент попросит согласие.","parameters":{"type":"object","properties":{"number":{"type":"string"},"name":{"type":"string"}},"required":["number"]}}},
+{"type":"function","function":{"name":"call","description":"Позвонить по номеру из find_contact или продиктованному пользователем. Если понятно, о каком контакте речь, звонок начнётся сразу, иначе инструмент попросит согласие.","parameters":{"type":"object","properties":{"number":{"type":"string"},"name":{"type":"string"}},"required":["number"]}}},
 {"type":"function","function":{"name":"read_sms","description":"Прочитать полученные SMS, новые первыми.","parameters":{"type":"object","properties":{"from":{"type":"string","description":"От кого: имя или номер. Пусто: от всех"},"unread":{"type":"boolean","description":"Только непрочитанные"},"count":{"type":"integer"}}}}},
 {"type":"function","function":{"name":"recent_calls","description":"Последние звонки: кто звонил, кому звонили, пропущенные.","parameters":{"type":"object","properties":{"missed":{"type":"boolean","description":"Только пропущенные"}}}}}
 ]"""

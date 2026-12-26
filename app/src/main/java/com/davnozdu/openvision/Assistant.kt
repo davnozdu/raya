@@ -40,10 +40,12 @@ import com.davnozdu.openvision.tools.GoogleSearch
 import com.davnozdu.openvision.ui.TalkPanel
 import com.davnozdu.openvision.text.Understood
 import com.davnozdu.openvision.text.Verdict
+import com.davnozdu.openvision.text.Whom
 import com.davnozdu.openvision.text.Wording
 import com.davnozdu.openvision.llm.CommandModel
 import com.davnozdu.openvision.tools.Access
 import com.davnozdu.openvision.tools.Actions
+import com.davnozdu.openvision.tools.Phone
 import com.davnozdu.openvision.tools.Player
 import com.davnozdu.openvision.tools.Reminders
 import com.davnozdu.openvision.tools.Switches
@@ -583,6 +585,27 @@ class Assistant(
         }
     }
 
+    /** Whom she calls is said aloud and never the number. Until that has sounded, «стоп» or a tap calls it off. */
+    private suspend fun ring(text: String, whom: Whom.Entry) {
+        // The talk ends here: the call needs the glasses for itself. A stray word nearby does not break in.
+        fulfilled = true
+        say("Звоню: ${whom.name}.")
+        withTimeoutOrNull(RING_MS) { speaker.awaitSilence() }
+        history += LlmClient.message("user", text)
+        history += LlmClient.message("assistant", "Звоню: ${whom.name}.")
+        dial(whom.number)
+    }
+
+    /** The answer to «Кому позвонить?» or «Позвонить?». Anything else is a new request. */
+    private fun calling(text: String): Boolean {
+        when (tools.phone.replied(text)) {
+            Phone.Reply.ELSE -> return false
+            Phone.Reply.NO -> { fulfilled = true; line(true, text); run { done("Не звоню.") } }
+            Phone.Reply.CALL -> { val whom = tools.phone.takeCall() ?: return false; fulfilled = true; line(true, text); run { ring(text, whom) } }
+        }
+        return true
+    }
+
     /** The glasses' microphone must be free before the call takes it. */
     private fun dial(number: String) {
         scope.launch {
@@ -709,6 +732,7 @@ class Assistant(
         keeping = null
         Keyword.dictating = false
         if (Keyword.over(said)) { hangUp(); return }
+        if (calling(said)) return
         // Without a smart home «дом» is a word like any other.
         val found = Keyword.of(said)?.takeIf { it.word != Keyword.HOME || settings.homeReady }
         if (found?.word == Keyword.QUESTION && !dialog) {
@@ -857,7 +881,7 @@ class Assistant(
         if (understood.local !is LocalCommand.Keep) line(true, text)
         val local = understood.local?.takeIf { possible(it) }
         run {
-            if (local != null && inTime { fulfil(local, text) }) { fulfilled = keeping == null && local !is LocalCommand.Sum; Log.i(TAG, "done on the phone: ${local::class.simpleName}"); return@run }
+            if (local != null && inTime { fulfil(local, text) }) { fulfilled = keeping == null && !tools.phone.asking && local !is LocalCommand.Sum; Log.i(TAG, "done on the phone: ${local::class.simpleName}"); return@run }
             doubt = null
             if (later(text)) {
                 val byPhone = !LocalCommand.last(text) && lens(LocalCommand.lens(text).second) === phoneCamera
@@ -957,11 +981,17 @@ class Assistant(
             is LocalCommand.FindNotes -> say(tools.noteAloud(command.about) ?: return false)
             is LocalCommand.Call -> {
                 // Nobody is rung up unless the phrase itself has the order in it.
-                val (number, name) = (if (tools.phone.ordered(text)) tools.phone.whom(command.order) else null) ?: return false
-                line(false, "Звоню: $name")
-                history += LlmClient.message("user", text)
-                history += LlmClient.message("assistant", "Звоню: $name.")
-                dial(number)
+                val people = if (tools.phone.ordered(text)) tools.phone.whom(command.order) else emptyList()
+                when (people.size) {
+                    1 -> ring(text, people[0])
+                    2, 3 -> {
+                        val question = tools.phone.choice(text, people)
+                        history += LlmClient.message("user", text)
+                        history += LlmClient.message("assistant", question)
+                        say(question)
+                    }
+                    else -> return false
+                }
             }
         }
         return true
@@ -1386,14 +1416,7 @@ class Assistant(
                         else "Снимок сделан"
                     }
                 } catch (e: IOException) { "Не получилось: ${e.message}" }
-                if (call.name == "call") tools.phone.takeCall()?.let { (number, name) ->
-                    line(false, "Звоню: $name")
-                    // The talk ends here: the call needs the glasses for itself.
-                    history += LlmClient.message("user", question)
-                    history += LlmClient.message("assistant", "Звоню: $name.")
-                    dial(number)
-                    return
-                }
+                if (call.name == "call") tools.phone.takeCall()?.let { ring(question, it); return }
                 turn += JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", result)
             }
             snap?.let { keep(it, true); turn += image("Снимок с камеры:", it, true) }
@@ -1554,7 +1577,7 @@ class Assistant(
 Просят открыть приложение: вызови open_app, оно откроется на телефоне. Не говори, что в очках это невозможно.
 Просят напомнить, засечь время, записать или запомнить: вызывай инструмент, а не обещай на словах.
 Календарь, уведомления, SMS, звонки и место узнавай через инструменты, если они есть. Нет нужного: скажи, что доступ включают в настройках «Раи», раздел «Доступ к телефону». Отправлять сообщения не умеешь.
-${if (tools.phone.on) "Просят позвонить: сразу найди номер и вызови call, ничего не говоря перед этим. Спрашивай согласие, только если этого попросит call.\n" else ""}Если на снимке чего-то не разобрать, так и скажи, не выдумывай.
+${if (tools.phone.on) "Просят позвонить: сразу найди номер и вызови call, ничего не говоря перед этим. Спрашивай согласие, только если этого попросит call. Номера контактов вслух не называй, только имена, если пользователь сам не спросил номер.\n" else ""}Если на снимке чего-то не разобрать, так и скажи, не выдумывай.
 Сейчас $now.$about$kept"""
     }
 
@@ -1569,6 +1592,8 @@ ${if (tools.phone.on) "Просят позвонить: сразу найди н
         private const val SILENCE_MS = 15_000L
         /** What the phone does by itself. */
         private const val PHONE_MS = 5_000L
+        /** To say whom she calls; a voice that hangs does not hold up the call. */
+        private const val RING_MS = 3_000L
         /** The camera of the glasses comes up over Wi-Fi, or then over Bluetooth. */
         private const val VIDEO_MS = 30_000L
         /** For the server of a live broadcast to take it, with a second try. */
