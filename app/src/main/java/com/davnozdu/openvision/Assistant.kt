@@ -15,6 +15,7 @@ import com.davnozdu.openvision.live.Broadcast
 import com.davnozdu.openvision.llm.LlmClient
 import com.davnozdu.openvision.speech.Dictaphone
 import com.davnozdu.openvision.speech.Speaker
+import com.davnozdu.openvision.speech.Pace
 import com.davnozdu.openvision.text.SentenceSplitter
 import com.davnozdu.openvision.text.HomePhrase
 import com.davnozdu.openvision.text.Kept
@@ -589,6 +590,7 @@ class Assistant(
     private suspend fun ring(text: String, whom: Whom.Entry) {
         // The talk ends here: the call needs the glasses for itself. A stray word nearby does not break in.
         fulfilled = true
+        Pace.step("contact found")
         say("Звоню: ${whom.name}.")
         withTimeoutOrNull(RING_MS) { speaker.awaitSilence() }
         history += LlmClient.message("user", text)
@@ -613,7 +615,7 @@ class Assistant(
             microphone(false)
             state.update { it.copy(stage = Stage.WAITING, live = "") }
             delay(700)
-            try { tools.phone.place(number) } catch (e: RuntimeException) { Log.w(TAG, "not dialled", e); speak("Позвонить не получилось.") }
+            try { tools.phone.place(number); Pace.step("call handed to the phone") } catch (e: RuntimeException) { Log.w(TAG, "not dialled", e); speak("Позвонить не получилось.") }
         }
     }
 
@@ -854,6 +856,7 @@ class Assistant(
     }
 
     private fun perform(text: String, understood: Understood) {
+        Pace.step(if (understood.known) "understood on the phone" else "for the AI")
         // After these two she waits for a question.
         awaited = understood.voice == VoiceCommand.CAMERA_ON || understood.voice == VoiceCommand.NEW_CHAT
         fulfilled = understood.voice != null && understood.voice != VoiceCommand.CAMERA_ON && understood.voice != VoiceCommand.NEW_CHAT
@@ -895,6 +898,7 @@ class Assistant(
             val splitter = SentenceSplitter()
             val shown = StringBuilder()
             converse(text) { delta ->
+                Pace.step("first words of the AI")
                 if (shown.isEmpty()) state.update { it.copy(lines = it.lines + Line(false, "")) }
                 shown.append(delta)
                 state.update { it.copy(stage = Stage.SPEAKING, lines = it.lines.dropLast(1) + Line(false, shown.toString())) }

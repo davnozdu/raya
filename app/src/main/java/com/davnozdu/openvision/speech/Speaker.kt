@@ -94,6 +94,7 @@ class Speaker(scope: CoroutineScope, models: SpeechModels) {
         if (pcm.isEmpty() || sound.generation != generation.get()) return
         var track = track()
         track.play()
+        Pace.step("first sound")
         var at = 0
         var again = true
         while (at < pcm.size) {

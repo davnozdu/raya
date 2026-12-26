@@ -6,6 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import com.davnozdu.openvision.text.LocalCommand
 import kotlin.concurrent.thread
@@ -73,6 +74,7 @@ class Listener(
         val assembler = UtteranceAssembler(LocalCommand::graceMs)
         var shown = ""
         var sinceReset = 0
+        var wordAt = 0L
         while (running) {
             val n = mic.read(chunk, 0, chunk.size)
             if (n <= 0) error("Микрофон отключился ($n)")
@@ -93,8 +95,12 @@ class Listener(
             }
             if (resetAsked) continue
             val live = assembler.live
-            if (utterance != null) onUtterance(utterance, assembler.language)
-            if (live != shown) { shown = live; onLive(live) }
+            if (utterance != null) {
+                Pace.heard(if (wordAt != 0L) wordAt else SystemClock.elapsedRealtime())
+                wordAt = 0L
+                onUtterance(utterance, assembler.language)
+            }
+            if (live != shown) { if (live.isNotEmpty()) wordAt = SystemClock.elapsedRealtime(); shown = live; onLive(live) }
         }
     }
 
