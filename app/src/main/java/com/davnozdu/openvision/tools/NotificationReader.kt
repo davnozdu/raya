@@ -2,6 +2,7 @@ package com.davnozdu.openvision.tools
 
 import android.app.Notification
 import android.service.notification.NotificationListenerService
+import com.davnozdu.openvision.text.Whom
 
 /** Gives the notifications that hang on the phone now, when asked. It keeps nothing and does nothing by itself. */
 class NotificationReader : NotificationListenerService() {
