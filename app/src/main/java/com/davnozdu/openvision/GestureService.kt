@@ -77,6 +77,7 @@ class GestureService : LifecycleService() {
     private fun look() {
         val near = SoundService.glasses(audio) || Headphones.near(audio, Settings(this))
         if (near != listening) listening = listen(near) && near
+        GestureService.near.value = near
         if (near) headset.ready()
     }
 
@@ -150,7 +151,7 @@ class GestureService : LifecycleService() {
     }
 
     private fun hers() = try {
-        !audio.isMusicActive && getSystemService(MediaSessionManager::class.java).getActiveSessions(ComponentName(this, NotificationReader::class.java)).firstOrNull()?.packageName == packageName
+        !audio.isMusicActive && getSystemService(MediaSessionManager::class.java).getActiveSessions(ComponentName(this, NotificationReader::class.java)).all { it.packageName == packageName }
     } catch (_: SecurityException) { false }
 
     private fun call(callee: Callee, after: Long) {
@@ -160,12 +161,15 @@ class GestureService : LifecycleService() {
     override fun onDestroy() {
         if (started) { audio.unregisterAudioDeviceCallback(devices); unregisterReceiver(phrase) }
         if (listening) listen(false)
+        near.value = null
         headset.close()
         super.onDestroy()
     }
 
     companion object {
         private const val TAG = "GestureService"
+        /** Whether the glasses or the chosen headphones are there; null while nobody looks. */
+        val near = kotlinx.coroutines.flow.MutableStateFlow<Boolean?>(null)
         private const val CALLEE = "callee"
         /** From the assistant to another one, by name. */
         fun hand(context: Context, callee: Callee) = ContextCompat.startForegroundService(context, Intent(context, GestureService::class.java).putExtra(CALLEE, callee.id))

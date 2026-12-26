@@ -125,9 +125,10 @@ class AssistantService : LifecycleService() {
                     override fun onPause() = brain.tap()
                 })
                 setPlaybackState(PlaybackState.Builder().setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE)
-                    .setState(PlaybackState.STATE_PLAYING, 0, 1f).build())
-                isActive = true
+                    .setState(PlaybackState.STATE_PAUSED, 0, 0f).build())
             }
+            // She plays nothing: a watch or a car would show a player for ever. She stands there, paused, only while there is a headset to be touched.
+            launch { GestureService.near.collect { near -> buttons?.isActive = near ?: true } }
             ready = models to settings
             panel = TalkPanel(this@AssistantService, lifecycleScope, settings)
             getSystemService(AudioManager::class.java).addOnModeChangedListener(mainExecutor, ringing)
