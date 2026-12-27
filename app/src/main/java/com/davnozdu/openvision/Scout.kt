@@ -98,7 +98,7 @@ class Scout(private val context: Context, private val scope: CoroutineScope, pri
     private var speaker: Speaker? = null
     private var asking: Job? = null
     private var before: Things.Glimpse? = null
-    private var question: Job? = null
+    @Volatile private var question: Job? = null
 
     private fun blank() = View(place = mode, land = land)
 
@@ -155,8 +155,8 @@ class Scout(private val context: Context, private val scope: CoroutineScope, pri
         }
     }
 
-    /** May look by itself at the next thing: not while a longer answer is looked for or read, a hand that moves on must not end it. */
-    fun free() = (mode == Mode.AUTO || mode == Mode.SHOP) && view.value.let { it.question.isEmpty() && it.want == null && it.story.isEmpty() && it.find == null && !(it.searching && it.kind != null && it.kind != Mode.SHOP) }
+    /** May look by itself at the next thing: not before «Где вы?» is over, which comes first, and not while a longer answer is looked for or read, a hand that moves on must not end it. */
+    fun free() = question?.isActive != true && (mode == Mode.AUTO || mode == Mode.SHOP) && view.value.let { it.want == null && it.story.isEmpty() && it.find == null && !(it.searching && it.kind != null && it.kind != Mode.SHOP) }
 
     private fun nearby() {
         near = scope.async {
