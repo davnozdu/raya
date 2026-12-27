@@ -3,7 +3,10 @@ package com.davnozdu.openvision.llm
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import com.davnozdu.openvision.Idle
 import com.davnozdu.openvision.text.ModelAnswer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
@@ -34,7 +37,8 @@ object CommandModel {
     private const val MOST_TOKENS = 96
     private val thread = Executors.newSingleThreadExecutor { Thread(it, "commands") }.asCoroutineDispatcher()
     private val free = Mutex()
-    private var handle = 0L
+    private val idle = Idle(TAG, CoroutineScope(thread + SupervisorJob()), ::shut)
+    @Volatile private var handle = 0L
     private var system = ""
 
     fun file(context: Context) = File(context.filesDir, "commands.gguf")
@@ -69,6 +73,7 @@ object CommandModel {
     private fun answer(context: Context, phrase: String, patience: Int, passed: () -> Long): Reply? =
         try {
             if (!open(context)) return null
+            idle.used(context)
             if (system.isEmpty()) system = context.assets.open("command_model.txt").bufferedReader().use { it.readText() }
             val text = NativeCommands.nativeAsk(handle, ModelAnswer.prompt(system, phrase).toByteArray(), MOST_TOKENS, patience)?.decodeToString()?.trim()
             val millis = passed()
@@ -76,11 +81,11 @@ object CommandModel {
             text?.let { Reply(it.ifEmpty { "Не команда." }, millis) }
         } catch (e: LinkageError) { Log.w(TAG, "no engine", e); null }
 
+    /** It is in memory and has read the list of the commands. */
+    val awake get() = handle != 0L
+
     /** Loads the model before the first phrase. */
     suspend fun warm(context: Context) { ask(context, "привет", WARMING) }
-
-    /** The memory is given back when the assistant is turned off. */
-    fun release() = thread.executor.execute(::shut)
 
     private const val THREADS = 4
 

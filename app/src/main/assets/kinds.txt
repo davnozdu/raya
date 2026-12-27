@@ -1,0 +1,43 @@
+SHOP|goods on a supermarket shelf
+SHOP|a product with a price tag in a store
+SHOP|packaged food products in a shop
+SHOP|electronics on display in a store with a price tag
+SHOP|clothes on racks in a shop
+SHOP|a price tag
+FLEA|old things for sale at a flea market
+FLEA|antiques on a market stall
+FLEA|second-hand items on a table at a garage sale
+FLEA|an antique shop full of old objects
+MUSEUM|an exhibit in a museum display case
+MUSEUM|a painting hanging in a museum
+MUSEUM|a statue in a museum hall
+MUSEUM|an oil painting in a frame
+MUSEUM|the interior of a palace
+MUSEUM|an ancient artifact
+WALK|a historic building
+WALK|a church
+WALK|a castle
+WALK|a city street with houses
+WALK|a monument on a square
+WALK|ruins of an old building
+WALK|a tower
+WALK|a bridge
+WALK|a landscape
+MENU|a restaurant menu
+MENU|a page of printed text
+MENU|a sign with text
+MENU|a document
+MENU|a menu board in a cafe
+MENU|a poster with text
+TALK|a household object at home
+TALK|food on a plate
+TALK|an animal
+TALK|a plant
+TALK|a person
+TALK|a piece of furniture
+TALK|a gadget on a desk
+TALK|a cup on a table
+TALK|a tool
+TALK|a toy
+TALK|a vehicle
+TALK|a room at home

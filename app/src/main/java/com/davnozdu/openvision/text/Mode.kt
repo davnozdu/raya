@@ -1,21 +1,28 @@
 package com.davnozdu.openvision.text
 
-/** Where one is with the camera of the phone. Each place has orders of its own for the AI, all of them stand here. [go] and [side]: the words
- * on the buttons, for a new thing and for one more picture of the same. A new place is one more entry with its orders. */
-enum class Mode(val title: String, val go: String, val side: String, val hint: String) {
-    TALK("Общий", "Рассказать", "Ещё снимок", "Наведите рамку на что угодно и коснитесь снимка"),
-    SHOP("Магазин", "", "", "Наведите рамку на вещь и задержите руку"),
-    FLEA("Барахолка", "Оценить", "Другая сторона", "Наведите рамку на вещь и коснитесь снимка. Потом добавьте клеймо"),
-    WALK("Прогулка", "Что это?", "Ещё снимок", "Наведите рамку на дом, памятник или развалины и коснитесь снимка"),
-    MUSEUM("Музей", "Рассказать", "Табличка", "Наведите рамку на экспонат и коснитесь снимка. Потом добавьте табличку"),
-    MENU("Меню", "Перевести", "Ещё страница", "Наведите рамку на меню или надпись и коснитесь снимка");
+/** Where one is with the camera of the phone. Each place has orders of its own for the AI, all of them stand here. [side]: the words on the button
+ * for one more picture of the same thing; [where]: the place in a sentence; [voice]: what the AI has to know of it in a talk. A new place is one
+ * more entry with its orders. */
+enum class Mode(val title: String, val side: String, val hint: String, val where: String = "", val voice: String = "") {
+    AUTO("Авто", "", "Наведите рамку на что угодно и задержите руку. Можно просто сказать, где вы."),
+    SHOP("Магазин", "", "Наведите рамку на вещь и задержите руку", "в магазине", "Пользователь сейчас в магазине. Спрашивает, сколько стоит вещь, брать ли её или честная ли цена: " +
+        "сними её, прочитай точное название и ценник, вызови check_price и ответь одним-двумя предложениями: переплата или нет, обычная цена, где дешевле."),
+    FLEA("Барахолка", "Другая сторона", "Наведите рамку на вещь и коснитесь снимка. Потом добавьте клеймо", "на барахолке", "Пользователь сейчас на барахолке. О вещи скажи, что это и примерно каких лет, " +
+        "найди, за сколько такие подержанные продавали, назови цену от и до и что проверить перед покупкой. Цен не придумывай."),
+    WALK("Прогулка", "Ещё снимок", "Наведите рамку на дом, памятник или развалины и коснитесь снимка", "на улице", "Пользователь сейчас гуляет. Что рядом, куда сходить и что открыто, узнавай через places_nearby. " +
+        "О здании или памятнике рассказывай как экскурсовод, коротко, без выдуманных дат и имён."),
+    MUSEUM("Музей", "Табличка", "Наведите рамку на экспонат и коснитесь снимка. Потом добавьте табличку", "в музее", "Пользователь сейчас в музее или на выставке. Об экспонате рассказывай как экскурсовод: что это, кто и когда сделал, " +
+        "одна история или деталь. Не узнал точно: так и скажи, имён и дат не придумывай."),
+    MENU("Меню", "Ещё страница", "Наведите рамку на меню или надпись и коснитесь снимка", "в ресторане", "Пользователь сейчас в ресторане или кафе. Меню переводи и советуй, что взять, предупреждай о частых аллергенах."),
+    /** Nothing of the kind: one's own thing, food, an animal. Only [AUTO] comes to it. */
+    TALK("Общий", "Ещё снимок", "Наведите рамку на что угодно и коснитесь снимка");
 
     /** The clever AI looks it up and tells a story; what stands there depends on where one is. */
     val thorough get() = this == MUSEUM || this == WALK
 
     /** The question that goes with the pictures. */
     val question get() = when (this) {
-        TALK -> "Что это?"
+        AUTO, TALK -> "Что это?"
         SHOP -> "Что это и сколько стоит?"
         FLEA -> "Что это и за сколько такие продают?"
         WALK -> "Что это передо мной?"
@@ -29,14 +36,12 @@ enum class Mode(val title: String, val go: String, val side: String, val hint: S
             "Первая строка читается вслух: что это, по-русски, до двенадцати слов, марка и модель русскими буквами, примерно каких лет. Цену не называй: её сейчас ищут. $DOUBT\n" +
             "Вторая строка: точное название латиницей, марка и модель, если такую вещь и сейчас продают новой в магазинах. Иначе «-».\n" +
             "Третья строка: цена этой вещи с ценника, только число. Ценника нет, или валюта другая: «-». Не видно: не додумывай."
-        MUSEUM -> "Человек в музее, во дворце или в замке навёл камеру телефона на экспонат. $MIDDLE" +
-            "Скажи одной фразой для слуха, по-русски, до пятнадцати слов, что это, и если точно узнаёшь, кто автор и какое время. Подробности сейчас ищут. $DOUBT Без разметки. $STRANGERS"
         else -> ""
     }
 
     /** [place]: where the phone is, when it may be known. */
     fun orders(land: Land, place: String = "") = when (this) {
-        TALK -> "Человек навёл камеру телефона на то, о чём хочет узнать. ${land.told} $MIDDLE" +
+        AUTO, TALK -> "Человек навёл камеру телефона на то, о чём хочет узнать. ${land.told} $MIDDLE" +
             "Ответь по-русски, две-четыре короткие фразы для слуха, каждая с новой строки, без разметки. Первая: что это. Дальше самое полезное или интересное: для чего, на что обратить внимание, опасно ли. " +
             "Есть важная надпись: скажи, что в ней. $DOUBT Не видно: не додумывай. $STRANGERS"
         SHOP -> "Человек навёл камеру телефона на вещь в магазине или на рынке. ${land.told} $MIDDLE$THREE" +
@@ -91,6 +96,74 @@ enum class Mode(val title: String, val go: String, val side: String, val hint: S
             "Посоветуй по-русски, для слуха, два-три места, самое большее пять коротких предложений, без разметки: чем место интересно или что там едят, сколько метров и в какую сторону, до скольки открыто. " +
             "Только из списка. Закрытое не советуй или скажи, когда откроется; нет часов работы: скажи, что они неизвестны. Оценок и отзывов у тебя нет, не придумывай их. Названия русскими буквами. $STRANGERS"
 
-        fun of(name: String) = entries.firstOrNull { it.name == name } ?: SHOP
+        /** One question for whatever is in the frame: the AI first says what kind of thing it is, and the rest goes on by the orders of that place.
+         * [guess]: what speaks for a place, [near]: what the map has next to the phone; both may be empty. */
+        fun auto(land: Land, guess: Mode?, near: String) = "Человек навёл камеру телефона на что-то и хочет узнать главное. ${land.told} $MIDDLE" +
+            (if (guess == null) "" else "Судя по разговору, он сейчас ${guess.where}; снимок важнее. ") + (if (near.isEmpty()) "" else "Рядом с телефоном по карте, это только подсказка:\n$near\n") +
+            "Ответь ровно четырьмя строками, без разметки, номеров и пояснений.\n" +
+            "Первая строка, одно слово. ТОВАР: новая вещь, которую продают в магазине. СТАРИНА: старая или подержанная вещь на продажу. ЭКСПОНАТ: картина или вещь в музее, во дворце, на выставке. " +
+            "МЕСТО: дом, храм, памятник, площадь, развалины, вид. НАДПИСЬ: меню, вывеска, объявление, документ. ДРУГОЕ: всё остальное, и своя вещь дома тоже.\n" +
+            "Вторая строка читается вслух: что это, по-русски, до двенадцати слов, имена и марки русскими буквами. Для слова ДРУГОЕ до тридцати слов, с самым полезным об этом. $DOUBT\n" +
+            "Третья строка: точное название, как его пишут местные магазины: марка, модель, для еды и химии ещё объём или вес. Не узнаёшь, или это не товар: «-».\n" +
+            "Четвёртая строка: цена этой вещи с ценника, только число, со скидкой, если она есть. Ценника нет: «-». Не видно: не додумывай. $STRANGERS"
+
+        private val KINDS = listOf("ТОВАР" to SHOP, "СТАРИНА" to FLEA, "ЭКСПОНАТ" to MUSEUM, "МЕСТО" to WALK, "НАДПИСЬ" to MENU, "ДРУГОЕ" to TALK)
+        /** The kind from the first line of such an answer, as soon as that line is whole, and the lines after it. */
+        fun sorted(answer: String): Pair<Mode?, String> {
+            val text = answer.trimStart()
+            if ('\n' !in text) return null to ""
+            val first = text.substringBefore('\n').uppercase()
+            val kind = KINDS.firstOrNull { it.first in first }?.second ?: return TALK to text
+            return kind to text.substringAfter('\n')
+        }
+
+        private const val SHOPS = "магазин[а-я]*|супермаркет[а-я]*|гипермаркет[а-я]*|торгов[а-я]+ центр[а-я]*|бутик[а-я]*|аптек[а-я]*"
+        private const val FLEAS = "барахолк[а-я]*|блошин[а-я]*|рынк[а-я]*|рынок|базар[а-я]*|ярмарк[а-я]*|распродаж[а-я]*|антиквар[а-я]*|комиссионк[а-я]*|секонд[а-я]*|толкучк[а-я]*"
+        private const val MENUS = "ресторан[а-я]*|кафе|кофейн[а-я]*|столов(?:ой|ая|ую)|пивн[а-я]*|пиццери[а-я]*|баре?|меню"
+        private const val MUSEUMS = "музе[а-я]*|галере[а-я]*|выставк[а-я]*|дворец|дворц[а-я]*|замок|замк[а-я]*|раскопк[а-я]*|экскурси[а-я]*"
+        private const val WALKS = "улиц[а-я]*|прогулк[а-я]*|площад[а-я]*|развалин[а-я]*|парке?|крепост[а-я]*|город[а-я]*"
+        private val places = listOf(SHOP to SHOPS, FLEA to FLEAS, MENU to MENUS, MUSEUM to MUSEUMS, WALK to WALKS).map { (mode, words) -> mode to Regex(words) }
+        private const val ANY = "($SHOPS|$FLEAS|$MENUS|$MUSEUMS|$WALKS)"
+        private fun by(word: String) = places.firstOrNull { it.second.matches(word) }?.first
+
+        /** «Я сейчас в старом музее», «зашли на рынок», but not «хочу в ресторан» or «я был в музее». */
+        private const val FILL = "сейчас|уже|тут|здесь|просто|вот|как|раз|опять|снова"
+        private const val STAY = "нахожусь|находимся|стою|стоим|сижу|сидим|зашел|зашла|зашли|пришел|пришла|пришли|приехал|приехала|приехали|гуляю|гуляем|хожу|ходим|брожу|бродим"
+        private val here = Regex("(?:^| )(?:(?:я|мы)(?: (?:$FILL))*(?: (?:$STAY))?|$STAY)(?: (?:$FILL))* (?:в|во|на|по)(?: [а-я]+){0,2}? $ANY(?= |$)")
+        private val order = Regex("(?:^| )режим(?: [а-я]+)? (?:$ANY|авто[а-я]*)(?= |$)")
+        private val strolling = Regex("(?:^| )(?:я|мы) (?:сейчас |просто )?(?:гуляю|гуляем)(?= |$)|^(?:гуляю|гуляем)$")
+        private val gone = Regex("(?:^| )(?:я|мы) (?:уже |сейчас )?(?:дома|ушел|ушла|ушли|вышел|вышла|вышли)(?= |$)")
+        /** Before the place: it is not about now. */
+        private val other = Regex("(?:^| )(?:вчера|завтра|потом|если|когда|пока|напомни|запомни|запиши|чтобы)(?= |$)")
+        /** Of another time or of the way there: such a phrase says nothing of where he is. */
+        private val elsewhere = Regex("(?:^| )(?:был|была|были|буду|будем|будет|вчера|завтра|пойду|поеду|пойдем|поедем|схожу|сходить|хочу|хотим|напомни|где|куда|найди|когда|ближайш[а-я]*)(?= |$)")
+
+        /** «Я в магазине, посмотри цену»: the place that was said plainly; [AUTO]: he has left it. Null: nothing was said of it. */
+        fun said(phrase: String): Mode? {
+            val text = ModelAnswer.plain(phrase)
+            order.find(text)?.let { return by(it.groupValues[1]) ?: AUTO }
+            fun now(cue: Regex) = cue.find(text)?.takeIf { !other.containsMatchIn(text.substring(0, it.range.first)) }
+            now(here)?.let { return by(it.groupValues[1]) }
+            return if (now(strolling) != null) WALK else if (now(gone) != null) AUTO else null
+        }
+
+        /** Whether [text], which is plain, may tell where he is by its words. */
+        fun ofNow(text: String) = !elsewhere.containsMatchIn(text)
+
+        /** The answer to «Где вы?»: one word is enough there. */
+        fun answered(phrase: String): Mode? = said(phrase) ?: ModelAnswer.plain(phrase).let { text -> Regex("(?:^| )$ANY(?= |$)").find(text)?.let { by(it.groupValues[1]) } ?: if (Regex("(^| )гуля").containsMatchIn(text)) WALK else null }
+
+        /** The places that are named with «в» or «на» before them, as they stand in [text], which is plain. */
+        fun places(text: String): List<Mode> = Regex("(?:^| )(?:в|во|на|по) $ANY(?= |$)").findAll(text).mapNotNull { by(it.groupValues[1]) }.toList()
+
+        /** Nothing but the place was said. */
+        fun only(phrase: String): Boolean = listOf(order, here, strolling, gone).fold(ModelAnswer.plain(phrase)) { text, said -> said.replace(text, " ") }
+            .split(' ').all { it.isEmpty() || it in setOf("рая", "ну", "вот", "сейчас", "тут", "здесь", "уже", "я", "мы", "включи", "поставь", "в", "на") }
+
+        private val looking = Regex("(^| )(посмотри|глянь|взгляни|оцени|прочитай|переведи|сколько (это |он |она |оно |тут |здесь )?стоит|какая (тут |здесь |это )?цена|что это|что передо мной|что за)( |$)")
+        /** Something in front of the camera is meant. */
+        fun looks(phrase: String) = looking.containsMatchIn(ModelAnswer.plain(phrase))
+
+        fun of(name: String) = entries.firstOrNull { it.name == name } ?: AUTO
     }
 }

@@ -4,6 +4,7 @@ import android.content.Context
 import com.davnozdu.openvision.Note
 import com.davnozdu.openvision.Notes
 import com.davnozdu.openvision.Settings
+import com.davnozdu.openvision.text.Bargain
 import com.davnozdu.openvision.text.Facts
 import com.davnozdu.openvision.text.Learned
 import com.davnozdu.openvision.text.LocalCommand
@@ -55,6 +56,7 @@ class Tools(private val context: Context, private val settings: Settings) {
         }
         "open_app" -> args.optString("name").let { Actions.open(context, Slots.app(it) ?: it) } ?: "Такого приложения на телефоне нет"
         "find_notes" -> find(args.optString("query"))
+        "check_price" -> price(args.optString("name").trim(), args.optDouble("price"))
         "find_contact", "call", "read_sms", "recent_calls" -> phone.run(name, args)
         "read_calendar", "add_event", "read_notifications", "where_am_i", "places_nearby", "battery" -> device.run(name, args)
         else -> "Нет такого инструмента"
@@ -140,6 +142,16 @@ class Tools(private val context: Context, private val settings: Settings) {
         return "Поставлено на ${time(Reminders.add(context, at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), text).at)}"
     }
 
+    /** The same quick look at the price sites as on the camera screen. */
+    private suspend fun price(name: String, tag: Double): String {
+        if (name.isEmpty()) return "Нужно точное название: марка и модель"
+        val land = Whereabouts.now(context, settings)
+        val market = Prices(settings).of(name, land) ?: return "Цен в местных магазинах не нашлось. Попробуй web_search"
+        val money = land.money
+        return listOfNotNull(Bargain.judge(if (tag.isNaN() || tag <= 0) null else (tag * 100).toInt(), market, money).text, market.usual?.let { "Обычная цена ${money.say(it)}" },
+            market.low?.let { "самая низкая ${money.say(it)} ${market.shop}" }, "по данным ${market.from}").joinToString("; ")
+    }
+
     private suspend fun find(query: String): String {
         val words = Regex("[\\p{L}\\p{N}]{3,}").findAll(query.lowercase()).map { it.value.take(5) }.toList()
         // Best matches first, then the newest: «что решили на встрече» rarely repeats the words of the note.
@@ -173,7 +185,8 @@ class Tools(private val context: Context, private val settings: Settings) {
 {"type":"function","function":{"name":"list_reminders","description":"Перечислить поставленные таймеры и напоминания.","parameters":{"type":"object","properties":{}}}},
 {"type":"function","function":{"name":"cancel_reminder","description":"Отменить напоминание по номеру из list_reminders.","parameters":{"type":"object","properties":{"id":{"type":"integer"}},"required":["id"]}}},
 {"type":"function","function":{"name":"add_note","description":"Записать заметку, когда просят записать или запомнить.","parameters":{"type":"object","properties":{"title":{"type":"string"},"text":{"type":"string"},"keep_days":{"type":"number","description":"Только для просьбы «запомни»: сколько дней помнить, 0 навсегда. Где стоит машина: 1"}},"required":["text"]}}},
-{"type":"function","function":{"name":"find_notes","description":"Найти заметки и конспекты встреч пользователя.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}}
+{"type":"function","function":{"name":"find_notes","description":"Найти заметки и конспекты встреч пользователя.","parameters":{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}}},
+{"type":"function","function":{"name":"check_price","description":"Быстро узнать, сколько новый товар стоит в местных магазинах, где дешевле и честная ли цена на ценнике. Сначала узнай точное название по снимку или из вопроса.","parameters":{"type":"object","properties":{"name":{"type":"string","description":"Марка и модель, для еды и химии ещё объём или вес, как пишут местные магазины"},"price":{"type":"number","description":"Цена с ценника, если она известна"}},"required":["name"]}}}
 ]""")
     }
 }

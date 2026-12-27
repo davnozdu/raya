@@ -11,6 +11,7 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.os.SystemClock
 import android.util.Log
+import com.davnozdu.openvision.Idle
 import com.davnozdu.openvision.camera.Photo
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -27,7 +28,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -54,12 +54,11 @@ object TextReader {
     private const val GLANCE = 1600
     private const val CLOSER = 1920
     private const val LINES = 90
-    private const val IDLE_MS = 180_000L
     private const val HIGH = 48
 
     private val thread = Executors.newSingleThreadExecutor { Thread(it, "reading") }.asCoroutineDispatcher()
     private val own = CoroutineScope(thread + SupervisorJob())
-    private var idle: Job? = null
+    private val idle = Idle(TAG, own) { shut() }
 
     private class Reader(val session: OrtSession, val alphabet: List<String>)
     private class Engine(val glance: OrtSession, val find: OrtSession, val readers: List<Reader>)
@@ -74,11 +73,9 @@ object TextReader {
     suspend fun remove(context: Context) = withContext(thread) { shut(); folder(context).deleteRecursively() }
 
     /** Loads the models before the picture is there. */
-    fun warm(context: Context) { own.launch { open(context); rest() } }
-    fun release() { own.launch { idle?.cancel(); shut() } }
+    fun warm(context: Context) { own.launch { open(context); idle.used(context) } }
 
-    /** The memory is given back some minutes after the last picture. */
-    private fun rest() { idle?.cancel(); idle = own.launch { delay(IDLE_MS); shut() } }
+
 
     private fun shut() {
         engine?.let { e -> e.glance.close(); e.find.close(); e.readers.forEach { it.session.close() } }
@@ -102,7 +99,7 @@ object TextReader {
 
     /** Where text is in a frame of the running camera; null when there is no reader. */
     suspend fun spots(context: Context, frame: Bitmap): List<Spot>? = own.async {
-        try { open(context)?.let { find(it.glance, frame, Zone(0, 0, frame.width, frame.height), GLANCE) } } catch (e: OrtException) { Log.w(TAG, "frame", e); null } finally { rest() }
+        try { open(context)?.let { find(it.glance, frame, Zone(0, 0, frame.width, frame.height), GLANCE) } } catch (e: OrtException) { Log.w(TAG, "frame", e); null } finally { idle.used(context) }
     }.await()
 
     /** The reading of one picture. It goes on aside, and what is read by now can be taken at any moment. */
@@ -137,7 +134,7 @@ object TextReader {
             } catch (e: OrtException) { Log.w(TAG, "not read", e)
             } catch (e: IOException) { Log.w(TAG, "picture", e)
             } catch (e: OutOfMemoryError) { Log.w(TAG, "picture too large", e)
-            } finally { rest() }
+            } finally { idle.used(context) }
         }
         return look
     }

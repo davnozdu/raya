@@ -15,6 +15,7 @@ import android.util.Log
 import com.davnozdu.openvision.Settings
 import com.davnozdu.openvision.llm.LlmClient
 import com.davnozdu.openvision.llm.LlmException
+import com.davnozdu.openvision.llm.Why
 import com.davnozdu.openvision.text.Around
 import com.davnozdu.openvision.text.Land
 import com.davnozdu.openvision.text.Site
@@ -29,6 +30,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONException
 import org.json.JSONObject
@@ -44,7 +47,10 @@ class Surroundings(private val context: Context, private val settings: Settings)
 
     private class Kept(val want: Want, val at: Long, val around: Around)
 
-    suspend fun look(want: Want, land: Land): Around {
+    /** Two who ask for the same at once share one answer. */
+    suspend fun look(want: Want, land: Land): Around = one.withLock { ask(want, land) }
+
+    private suspend fun ask(want: Want, land: Land): Around {
         val (lat, lon) = fixed ?: here()
         kept?.let { if (it.want == want && SystemClock.elapsedRealtime() - it.at < KEPT_MS && Around.metres(lat, lon, it.around.lat, it.around.lon) < 80) return it.around }
         val began = SystemClock.elapsedRealtime()
@@ -52,7 +58,7 @@ class Surroundings(private val context: Context, private val settings: Settings)
         val around = coroutineScope {
             val wikis = if (want != Want.SIGHTS) emptyList() else listOf("ru", land.wiki).filter { it.isNotEmpty() }.distinct().map { async { withTimeoutOrNull(WIKI_MS) { wiki(it, lat, lon) }.orEmpty() } }
             var found = map(want, lat, lon, want.near)
-            if (found != null && found.size < FEW) found = map(want, lat, lon, want.far) ?: found
+            if (found != null && found.size < FEW && want.far > want.near) found = map(want, lat, lon, want.far) ?: found
             val pages = wikis.awaitAll()
             if (found == null && pages.all { it.isEmpty() }) throw PlaceException("Карта сейчас не отвечает. Попробуйте ещё раз.")
             whole = found != null
@@ -69,12 +75,18 @@ class Surroundings(private val context: Context, private val settings: Settings)
         Around.ofMap(fetch("https://overpass-api.de/api/interpreter?data=" + URLEncoder.encode(Around.query(want, lat, lon, radius), "UTF-8")))
     } catch (e: IOException) { Log.i(TAG, "no map: ${e.message}"); null } catch (e: JSONException) { Log.i(TAG, "no map: ${e.message}"); null }
 
+    /** Wikipedia; when it finds that it is asked too much, it is left alone for a while. */
+    private suspend fun page(url: String): JSONObject {
+        if (SystemClock.elapsedRealtime() < rest) throw LlmException("Википедия просила подождать")
+        try { return fetch(url) } catch (e: LlmException) { if (e.why == Why.LIMIT || "429" in e.message.orEmpty()) rest = SystemClock.elapsedRealtime() + REST_MS; throw e }
+    }
+
     /** Its search is now and then too busy for a moment, and says so instead of an answer. */
     private suspend fun wiki(language: String, lat: Double, lon: Double): List<Site> {
         repeat(3) { again ->
             if (again > 0) delay(700)
             try {
-                val json = fetch("https://$language.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&generator=geosearch&ggscoord=$lat%7C$lon&ggsradius=1000&ggslimit=50" +
+                val json = page("https://$language.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&generator=geosearch&ggscoord=$lat%7C$lon&ggsradius=1000&ggslimit=50" +
                     "&prop=coordinates%7Cdescription%7Cpageprops%7Cinfo&ppprop=wikibase_item&colimit=50")
                 val refused = json.optJSONObject("error") ?: return Around.ofWiki(json, language)
                 Log.i(TAG, "no wiki yet: ${refused.optString("code")}")
@@ -88,7 +100,7 @@ class Surroundings(private val context: Context, private val settings: Settings)
         around.candidates(facing).groupBy({ it.wiki.substringBefore(':') }, { it.wiki.substringAfter(':') }).filter { it.key.matches(Regex("[a-z-]{2,12}")) }.map { (language, titles) ->
             async {
                 try {
-                    val found = withTimeoutOrNull(WIKI_MS) { fetch("https://$language.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&prop=extracts&exintro=1&explaintext=1&exlimit=max&redirects=1&titles=" +
+                    val found = withTimeoutOrNull(WIKI_MS) { page("https://$language.wikipedia.org/w/api.php?action=query&format=json&formatversion=2&prop=extracts&exintro=1&explaintext=1&exlimit=max&redirects=1&titles=" +
                         URLEncoder.encode(titles.joinToString("|"), "UTF-8")) }?.optJSONObject("query")?.optJSONArray("pages")
                     (0 until (found?.length() ?: 0)).map { found!!.getJSONObject(it) }.filter { it.optString("extract").isNotBlank() }.map { "${it.optString("title")}: ${it.optString("extract").trim().take(1_400)}" }
                 } catch (e: IOException) { Log.i(TAG, "no pages: ${e.message}"); emptyList() } catch (e: JSONException) { Log.i(TAG, "no pages: ${e.message}"); emptyList() }
@@ -97,7 +109,7 @@ class Surroundings(private val context: Context, private val settings: Settings)
     }
 
     /** Both ask programs to say honestly that they are ones. */
-    private suspend fun fetch(url: String) = LlmClient.request(url, "personal-walking-guide/1.0", null, { code, _ -> LlmException("Карта ответила $code") }, connectMs = 3_000, readMs = 9_000, header = "User-Agent") { c ->
+    private suspend fun fetch(url: String) = LlmClient.request(url, "personal-walking-guide/1.0", null, { code, _ -> LlmException("Ответ $code") }, connectMs = 3_000, readMs = 9_000, header = "User-Agent") { c ->
         JSONObject(c.inputStream.bufferedReader().use { it.readText() })
     }
 
@@ -126,6 +138,10 @@ class Surroundings(private val context: Context, private val settings: Settings)
         const val FEW = 4
         /** The same place is not asked about twice, whoever asks. */
         @Volatile var kept: Kept? = null
+        val one = Mutex()
+        const val REST_MS = 3 * 60_000L
+        /** Until then Wikipedia is not asked. */
+        @Volatile var rest = 0L
     }
 }
 

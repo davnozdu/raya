@@ -31,6 +31,8 @@ class AroundTest {
         assertEquals("уже закрыто", Hours.now("Mo-Su 10:00-17:00", noon.withHour(20)))
         assertEquals("сегодня закрыто", Hours.now("Mo-Su 09:00-17:00; Dec 24-26 off; Su off", noon))
         assertEquals("сегодня закрыто", Hours.now("Mo-Su 09:00-17:00; Dec 24-26 off", noon.minusDays(1)))
+        assertEquals("закрыто, откроется в 18:00", Hours.now("Su-Th 18:00-02:00, Fr-Sa 18:00-05:00; PH off", noon))
+        assertEquals("открыто до 0:00", Hours.now("Su-Th 11:00-23:00, Fr,Sa 11:00-24:00", noon.minusDays(1)))
         assertEquals("открыто круглосуточно", Hours.now("24/7", noon))
     }
 
@@ -53,12 +55,19 @@ class AroundTest {
         assertEquals(listOf("Дворец Кинских", "Embryo"), a.sites.map { it.name })
         assertEquals("дворец", a.sites[0].kind); assertEquals("ru:Дворец Кинских", a.sites[0].wiki)
         val told = a.told(null, noon)
-        assertTrue(told, "- Дворец Кинских (дворец, дворец в Праге); 70 м на северо-восток; открыто до 18:00" in told)
+        assertTrue(told, "- Дворец Кинских (дворец в Праге); 70 м на северо-восток; открыто до 18:00" in told)
         // It is not on the map, but there is a page about it.
         assertTrue(told, "Прага" in told)
         assertTrue(a.shown(null, noon), "[Дворец Кинских](https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=50.088,14.4218)" in a.shown(null, noon))
         assertTrue(a.told(32f, noon), "70 м впереди;" in a.told(32f, noon)); assertTrue("70 м сзади" in a.told(212f, noon)); assertTrue("70 м справа" in a.told(300f, noon)); assertTrue("70 м слева" in a.told(122f, noon))
         assertEquals("Дворец Кинских", a.candidates(32f).first { it.name != "Прага" }.name)
+    }
+
+    @Test fun theKitchenIsNamedInRussian() {
+        val s = Around.ofMap(JSONObject().put("elements", org.json.JSONArray(listOf(element(1, "Navona", 50.0, 14.0, "amenity" to "restaurant", "cuisine" to "pizza;italian;xyz"), element(2, "U Lva", 50.0, 14.001, "amenity" to "pub", "cuisine" to "xyz")))))
+        assertEquals(listOf("пицца, итальянская кухня", ""), s.map { it.about })
+        val shown = Around.of(Want.FOOD, 50.0, 14.0, noon, s).shown(null, noon)
+        assertTrue(shown, "): ресторан, пицца, итальянская кухня, прямо здесь\n" in shown); assertTrue(shown, "): пивная, 70 м на восток" in shown)
     }
 
     @Test fun whatIsOpenComesFirst() {

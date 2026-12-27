@@ -135,7 +135,7 @@ class ToolsTest {
 
     @Test fun toolListIsValid() {
         val names = (0 until Tools.LIST.length()).map { Tools.LIST.getJSONObject(it).getJSONObject("function").getString("name") }
-        assertEquals(9, names.distinct().size)
+        assertEquals(10, names.distinct().size)
         assertTrue("calculate" in names && "web_search" in names)
     }
 

@@ -189,8 +189,8 @@ class Settings(context: Context) {
     var readText by flag("read_text", false)
     /** The screen «Что передо мной» says its answers aloud, see [Scout]. */
     var scoutAloud by flag("scout_aloud", true)
-    /** The place it was last used in, see [com.davnozdu.openvision.text.Mode]. */
-    var scoutMode by text("scout_mode", "SHOP")
+    /** It asks «Где вы?» when nothing speaks for a place, once in half an hour. */
+    var scoutAsks by flag("scout_asks", true)
     /** The country of the last mobile network, see [com.davnozdu.openvision.tools.Whereabouts]. */
     var land by text("land", "CZ")
     /** Photos show the lower middle of what the wide lens sees; otherwise all of it. */

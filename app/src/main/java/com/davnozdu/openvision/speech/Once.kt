@@ -1,0 +1,40 @@
+package com.davnozdu.openvision.speech
+
+import android.content.Context
+import android.media.AudioDeviceInfo
+import android.util.Log
+import com.davnozdu.openvision.Settings
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** Hears one short answer with the quick model on the phone. The microphone is open for these few seconds only. */
+class Once(private val context: Context, private val settings: Settings) {
+    /** [hints]: words that are likely; [enough]: these words are the answer already, no need to wait for silence. Null when nothing was said. */
+    suspend fun hear(hints: String, onReady: () -> Unit, enough: (String) -> Boolean): String? {
+        val models = SpeechModels(context)
+        try { withContext(Dispatchers.IO) { models.unpack() } } catch (e: IOException) { Log.w(TAG, "no model", e); return null } catch (e: IllegalStateException) { Log.w(TAG, "no model", e); return null }
+        val route = AudioRoute(context) {}
+        val answer = CompletableDeferred<String?>()
+        var last = ""
+        var ear: Listener? = null
+        try {
+            route.open(settings.glassesMic, settings.headphones)
+            // A headset takes up to a second to open its microphone.
+            if (route.headset?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) withTimeoutOrNull(1500) { route.connected.await() }
+            ear = Listener(models, route.headset, hints, precise = null, worth = { false }, choose = { first, _ -> first }, onSound = { _, _ -> }, onReady = onReady,
+                onLive = { last = it; if (enough(it)) answer.complete(it) }, onUtterance = { text, _ -> answer.complete(text) }, onError = { answer.complete(null) })
+            return withTimeoutOrNull(MS) { answer.await() } ?: last.ifEmpty { null }
+        } finally {
+            ear?.stop(wait = false)
+            route.close()
+        }
+    }
+
+    private companion object {
+        const val TAG = "Once"
+        const val MS = 7_000L
+    }
+}

@@ -11,6 +11,8 @@ object Hours {
     private const val DATE = "$MONTH(?:\\s+\\d{1,2})?"
     private const val TIME = "\\d{1,2}:\\d{2}\\s*-\\s*\\d{1,2}:\\d{2}"
     private val rule = Regex("^(?:($DATE(?:\\s*-\\s*(?:$DATE|\\d{1,2}))?(?:\\s*,\\s*$DATE(?:\\s*-\\s*(?:$DATE|\\d{1,2}))?)*)\\s*:?)?\\s*(?:($DAY(?:\\s*-\\s*$DAY)?(?:\\s*,\\s*$DAY(?:\\s*-\\s*$DAY)?)*)\\s*:?)?\\s*($TIME(?:\\s*,\\s*$TIME)*|off|closed|24/7)?$")
+    /** Some write a comma where a semicolon belongs: «Su-Th 18:00-02:00, Fr-Sa 18:00-05:00». */
+    private val apart = Regex(";|(?<=\\d),(?=\\s*$DAY)")
     private val days = listOf("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su")
     private val months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
@@ -18,7 +20,7 @@ object Hours {
 
     /** «открыто до 18:00», «закрыто, откроется в 10:00», «сегодня закрыто»; null when it is not understood. */
     fun now(text: String, at: LocalDateTime): String? {
-        val rules = text.split(';').map { it.trim() }.filter { it.isNotEmpty() }.map { read(it) ?: return null }.ifEmpty { return null }
+        val rules = text.split(apart).map { it.trim() }.filter { it.isNotEmpty() }.map { read(it) ?: return null }.ifEmpty { return null }
         val minute = at.hour * 60 + at.minute
         val today = spans(rules, at.toLocalDate())
         // After midnight the last evening may still go on.

@@ -11,6 +11,8 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.SystemClock
 import android.util.Log
+import com.davnozdu.openvision.Idle
+import com.davnozdu.openvision.text.Mode
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -40,24 +42,29 @@ object Things {
     private const val SURE = -1.5f
     /** On the same pictures no thing was taken for a wall or a floor from here up. */
     private const val IDLE = -4f
+    /** On 96 labelled pictures a place that led by so much was always the right one, but for the flea market: five times a shop or a museum was taken
+     * for it. So that one is never chosen by the phone alone. */
+    private const val LEAD = 2.5f
 
-    /** [name]: what it looks like, empty when in doubt. [idle]: a wall, the floor or a person, which nobody asks the price of. */
-    class Glimpse(private val likeness: FloatArray, val name: String, val idle: Boolean) {
+    /** [name]: what it looks like, empty when in doubt. [idle]: a wall, the floor or a person, which nobody asks the price of.
+     * [place]: what kind of place it looks like, null when in doubt or when it is nothing of the kind. */
+    class Glimpse(private val likeness: FloatArray, val name: String, val idle: Boolean, val place: Mode?) {
         /** The same thing from a slightly different side: on 70 pairs above this it always was, and below it never. */
         fun same(other: Glimpse): Boolean { var sum = 0f; for (i in likeness.indices) sum += likeness[i] * other.likeness[i]; return sum > 0.75f }
     }
 
     private val thread = Executors.newSingleThreadExecutor { Thread(it, "things") }.asCoroutineDispatcher()
     private val own = CoroutineScope(thread + SupervisorJob())
-    private class Engine(val session: OrtSession, val names: List<String>, val meanings: ByteArray)
+    /** [kinds]: to which place each row of [places] belongs. */
+    private class Engine(val session: OrtSession, val names: List<String>, val meanings: ByteArray, val kinds: List<Mode>, val places: ByteArray)
     private var engine: Engine? = null
 
     private fun folder(context: Context) = File(context.noBackupFilesDir, "things")
     fun ready(context: Context) = part.here(folder(context))
     suspend fun fetch(context: Context, onPercent: (Int) -> Unit) = Part.fetch(folder(context), listOf(part), onPercent)
 
-    fun warm(context: Context) { own.launch { open(context) } }
-    fun release() { own.launch { engine?.session?.close(); engine = null } }
+    fun warm(context: Context) { own.launch { if (open(context) != null) idle.used(context) } }
+    private val idle = Idle(TAG, own) { engine?.session?.close(); engine = null }
 
     private fun open(context: Context): Engine? {
         engine?.let { return it }
@@ -67,7 +74,9 @@ object Things {
             val names = context.assets.open("things.txt").bufferedReader().use { it.readText() }.trimEnd('\n').split('\n')
             val meanings = context.assets.open("things.bin").use { it.readBytes() }
             val session = OrtSession.SessionOptions().use { it.setIntraOpNumThreads(THREADS); OrtEnvironment.getEnvironment().createSession(File(folder(context), part.name).path, it) }
-            Engine(session, names, meanings).also { engine = it; Log.i(TAG, "model loaded in ${SystemClock.elapsedRealtime() - began} ms") }
+            val kinds = context.assets.open("kinds.txt").bufferedReader().use { it.readText() }.trimEnd('\n').split('\n').map { Mode.of(it.substringBefore('|')) }
+            val places = context.assets.open("kinds.bin").use { it.readBytes() }
+            Engine(session, names, meanings, kinds, places).also { engine = it; Log.i(TAG, "model loaded in ${SystemClock.elapsedRealtime() - began} ms") }
         } catch (e: OrtException) { Log.w(TAG, "model", e); null
         } catch (e: IOException) { Log.w(TAG, "names", e); null
         } catch (e: LinkageError) { Log.w(TAG, "no engine", e); null }
@@ -76,6 +85,7 @@ object Things {
     /** Null when the model is not there. */
     suspend fun look(context: Context, picture: Bitmap): Glimpse? = withContext(thread) {
         val e = open(context) ?: return@withContext null
+        idle.used(context)
         val began = SystemClock.elapsedRealtime()
         try {
             val like = input(picture).use { x -> e.session.run(mapOf("pixel_values" to x), setOf("pooler_output")).use { r -> (r.get(0) as OnnxTensor).floatBuffer.let { b -> FloatArray(b.remaining()).also { b.get(it) } } } }
@@ -83,17 +93,16 @@ object Things {
             for (v in like) length += v * v
             length = sqrt(length)
             for (i in like.indices) like[i] /= length
-            var best = 0; var most = -Float.MAX_VALUE
-            for (n in e.names.indices) {
-                var sum = 0f
-                val from = n * like.size
-                for (i in like.indices) sum += like[i] * e.meanings[from + i]
-                if (sum > most) { most = sum; best = n }
-            }
-            val sure = most * STEP * SCALE + BIAS
+            fun near(meanings: ByteArray, row: Int): Float { var sum = 0f; val from = row * like.size; for (i in like.indices) sum += like[i] * meanings[from + i]; return sum * STEP * SCALE + BIAS }
+            var best = 0; var sure = -Float.MAX_VALUE
+            for (n in e.names.indices) near(e.meanings, n).let { if (it > sure) { sure = it; best = n } }
+            val places = HashMap<Mode, Float>()
+            for (n in e.kinds.indices) near(e.places, n).let { places[e.kinds[n]] = maxOf(it, places[e.kinds[n]] ?: -Float.MAX_VALUE) }
+            val (first, second) = places.entries.sortedByDescending { it.value }.let { it[0] to it[1] }
+            val place = first.key.takeIf { first.value - second.value >= LEAD && it != Mode.TALK && it != Mode.FLEA }
             val name = e.names[best]
-            Log.i(TAG, "$name ${"%.1f".format(sure)}, ${SystemClock.elapsedRealtime() - began} ms")
-            Glimpse(like, if (sure >= SURE && name.length > 1) name else "", name == "!" && sure >= IDLE)
+            Log.i(TAG, "$name ${"%.1f".format(sure)}, ${first.key} by ${"%.1f".format(first.value - second.value)}, ${SystemClock.elapsedRealtime() - began} ms")
+            Glimpse(like, if (sure >= SURE && name.length > 1) name else "", name == "!" && sure >= IDLE, place)
         } catch (ex: OrtException) { Log.w(TAG, "not seen", ex); null }
     }
 

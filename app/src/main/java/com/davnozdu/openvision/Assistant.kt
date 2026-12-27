@@ -34,6 +34,7 @@ import com.davnozdu.openvision.text.Lesson
 import com.davnozdu.openvision.text.Facts
 import com.davnozdu.openvision.text.LocalCommand
 import com.davnozdu.openvision.text.Misheard
+import com.davnozdu.openvision.text.Mode
 import com.davnozdu.openvision.text.ModelAnswer
 import com.davnozdu.openvision.text.FollowUp
 import com.davnozdu.openvision.text.Sums
@@ -208,6 +209,8 @@ class Assistant(
     fun onMicrophone() { if (asked) { asked = false; unheard = true; peak = 0; Pace.opening("tone asked for"); speaker.chime(); keepListening() } }
 
     fun onLive(text: String) {
+        // After ten idle minutes the command model is gone: it is back by the end of the phrase.
+        if (text.isNotEmpty() && settings.ownModel && !CommandModel.awake) state.value.let { if (it.live.isEmpty() && it.stage == Stage.LISTENING && !it.translating && !it.meeting && dictaphone == null) scope.launch { CommandModel.warm(context) } }
         state.update { it.copy(live = text) }
         // The question is still being asked, and the camera opens meanwhile.
         if (text.isNotEmpty()) { unheard = false; if (state.value.translating) stillTranslating() }
@@ -365,8 +368,6 @@ class Assistant(
         recorder?.finish()
         camera.close()
         phoneCamera.drop()
-        CommandModel.release()
-        TextReader.release()
     }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -801,6 +802,7 @@ class Assistant(
         // «Диктофон, выключи» and the like are orders.
         if (key == Keyword.SOUND) { if (text.isEmpty()) perform(text, Understood(voice = VoiceCommand.DICTATE)) else perform(said, Understood(voice = VoiceCommand.of(said))); return }
         if (key == Keyword.NOTE) { perform(text, Understood(local = LocalCommand.TakeNote(text))); return }
+        if (place(text)) return
         // In a dialog only what is called a command is one.
         if (dialog && !ordered) { perform(text, Understood(VoiceCommand.of(text)?.takeIf { it == VoiceCommand.STOP || it == VoiceCommand.END })); return }
         LocalCommand.lens(text).let { (bare, phone) -> if (phone == true && VoiceCommand.of(bare) == VoiceCommand.RECORD) { record(true, phone = true); return } }
@@ -1292,6 +1294,21 @@ class Assistant(
         speaker.say(SpeechText.prepare(text))
     }
 
+    /** «Я в магазине, посмотри, сколько это стоит»: where he is is kept in mind for half an hour, and the camera screen looks by itself when it is there.
+     * True when nothing more is to be done about the phrase. */
+    private fun place(text: String): Boolean {
+        // «Я дома» means something only to one who was elsewhere before.
+        val said = Situation.said(text)?.takeIf { it != Mode.AUTO || Situation.named.value != null }
+        if (said != null) { Log.i(TAG, "the place: ${said.name}"); Situation.name(said) }
+        Situation.hear(text)
+        val look = Situation.look
+        if (look != null && Mode.looks(text)) { line(true, text); finish(); look(); return true }
+        if (said == null || !Mode.only(text)) return false
+        line(true, text)
+        run { fulfilled = true; say(if (said == Mode.AUTO) "Хорошо." else "Поняла, вы ${said.where}.") }
+        return true
+    }
+
     /** A short tone instead of words; the words are only on the screen. */
     private fun done(text: String) {
         line(false, text)
@@ -1647,7 +1664,7 @@ class Assistant(
 Просят напомнить, засечь время, записать или запомнить: вызывай инструмент, а не обещай на словах.
 Календарь, уведомления, SMS, звонки и место узнавай через инструменты, если они есть. Нет нужного: скажи, что доступ включают в настройках «Раи», раздел «Доступ к телефону». Отправлять сообщения не умеешь.
 ${if (tools.phone.on) "Просят позвонить: сразу найди номер и вызови call, ничего не говоря перед этим. Спрашивай согласие, только если этого попросит call. Номера контактов вслух не называй, только имена, если пользователь сам не спросил номер.\n" else ""}Если на снимке чего-то не разобрать, так и скажи, не выдумывай.
-Сейчас $now.$about$kept"""
+Сейчас $now.$about$kept""" + Situation.told()
     }
 
     companion object {

@@ -15,9 +15,10 @@ class Appraiser(private val settings: Settings) {
     /** [guess]: a first name for it, from the quick look. */
     suspend fun of(mode: Mode, land: Land, place: String, pictures: List<ByteArray>, guess: suspend () -> String, onText: suspend (String) -> Unit) {
         val orders = mode.orders(land, place)
-        // On a walk the pages about the place are at hand already: the quick one tells it, and looks up only what is not in them.
+        // About a house or an exhibit the quick one tells enough, with a search of its own where it needs one; on a walk the pages about the place
+        // are at hand already. Only what an old thing is worth takes the clever one.
         val walk = mode == Mode.WALK
-        val expert = if (walk) settings.seeker(emptyList()) else settings.expert()
+        val expert = if (mode == Mode.FLEA) settings.expert() else settings.seeker(emptyList())
         if (expert != null) {
             var spoke = false
             try {

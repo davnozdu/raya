@@ -39,11 +39,11 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -58,6 +58,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
@@ -90,7 +92,7 @@ import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** The phone's camera with a frame in the middle: what comes to rest in it is named and priced, see [Scout]. The camera runs only while this
+/** The phone's camera with a frame in the middle: what comes to rest in it is told about, see [Scout]. The camera runs only while this
  * screen is seen. */
 class ScoutActivity : ComponentActivity() {
     private val settings by lazy { Settings(this) }
@@ -108,8 +110,10 @@ class ScoutActivity : ComponentActivity() {
     private lateinit var screen: PreviewView
 
     private var aloud by mutableStateOf(true)
-    /** Only in a shop something is asked by itself: elsewhere an answer takes long, and a hand that moves on must not end it. */
-    private var mode by mutableStateOf(Mode.SHOP)
+    private var asks by mutableStateOf(true)
+    /** What lies over the answer: the choice of the place, or of what is looked for around. */
+    private enum class Sheet { NONE, PLACE, AROUND }
+    private var sheet by mutableStateOf(Sheet.NONE)
     private var percent by mutableIntStateOf(-1)
     private var lacking by mutableStateOf(false)
     private var trouble by mutableStateOf("")
@@ -121,11 +125,12 @@ class ScoutActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         aloud = settings.scoutAloud && !intent.getBooleanExtra("quiet", false)
-        mode = Mode.of(intent.getStringExtra("mode") ?: settings.scoutMode)
+        asks = settings.scoutAsks
+        intent.getStringExtra("mode")?.let { Situation.name(Mode.of(it)) }
         // For measuring from the computer: another place than the phone's own, and a picture from the app's own folder instead of the camera.
         val at = intent.getStringExtra("at")?.split(',')?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 2 }
         scout.surroundings.fixed = at?.let { it[0] to it[1] }
-        scout.turn(mode)
+        scout.begin()
         screen = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FIT_CENTER }
         setContent { AppTheme { Screen() } }
         lacking = !Things.ready(this) || !TextReader.ready(this)
@@ -135,15 +140,22 @@ class ScoutActivity : ComponentActivity() {
         val given = intent.getStringExtra("picture")
         if (given != null || at != null) lifecycleScope.launch {
             // Nobody's own picture or place: what was found may stand in the log.
-            launch { scout.view.collect { v -> if (!v.busy && !v.searching && (v.seen.said.isNotEmpty() || v.story.isNotEmpty() || v.trouble.isNotEmpty())) "$v".chunked(1000).forEach { Log.i("ScoutGiven", it) } } }
+            launch { scout.view.collect { v -> if (!v.busy && !v.searching && (v.question.isNotEmpty() || v.seen.said.isNotEmpty() || v.story.isNotEmpty() || v.trouble.isNotEmpty())) "$v".chunked(1000).forEach { Log.i("ScoutGiven", it) } } }
             intent.getStringExtra("look")?.let { scout.look(Want.named(it)) }
-            if (given != null) withContext(Dispatchers.IO) { BitmapFactory.decodeFile(File(getExternalFilesDir(null), File(given).name).path) }?.let { if (mode == Mode.SHOP) scout.offer(it, true) else scout.show(it, false) }
+            if (given != null) withContext(Dispatchers.IO) { BitmapFactory.decodeFile(File(getExternalFilesDir(null), File(given).name).path) }?.let { scout.take(it, asked = true, side = false) }
         } else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) open() else permission.launch(Manifest.permission.CAMERA)
     }
 
-    override fun onStart() { super.onStart(); scout.here() }
+    /** «Посмотри», said to the assistant while this screen is seen. */
+    private val look: () -> Unit = { runOnUiThread { sheet = Sheet.NONE; touched() } }
+
+    override fun onStart() {
+        super.onStart()
+        Situation.look = look
+        scout.here(asks = asks && !intent.getBooleanExtra("quiet", false))
+    }
     /** Outside a shop the answer is still looked for: it will be there when the screen is seen again. */
-    override fun onStop() { scout.away(); super.onStop() }
+    override fun onStop() { if (Situation.look === look) Situation.look = null; scout.away(); super.onStop() }
     override fun onDestroy() { scout.close(); super.onDestroy() }
 
     private fun fetch() {
@@ -191,7 +203,7 @@ class ScoutActivity : ComponentActivity() {
     private fun watch(image: ImageProxy) {
         val now = SystemClock.elapsedRealtime()
         val wish = wished
-        if (wish == Wish.NONE && (mode != Mode.SHOP || now - looked < EVERY_MS || scout.talking())) return
+        if (wish == Wish.NONE && (now - looked < EVERY_MS || sheet != Sheet.NONE || !scout.free() || scout.talking())) return
         looked = now
         val turn = image.imageInfo.rotationDegrees
         val zone = Steady.frame(image.width, image.height, turn % 180 != 0)
@@ -203,7 +215,7 @@ class ScoutActivity : ComponentActivity() {
         val all = image.toBitmap()
         val thing = Bitmap.createBitmap(all, zone.left, zone.top, zone.width, zone.height, Matrix().apply { postRotate(turn.toFloat()) }, true)
         if (thing !== all) all.recycle()
-        if (mode == Mode.SHOP) scout.offer(thing, wish == Wish.LOOK) else scout.show(thing, wish == Wish.SIDE)
+        lifecycleScope.launch { scout.take(thing, asked = wish != Wish.NONE, side = wish == Wish.SIDE) }
     }
 
     /** Another part of the app may have taken the camera meanwhile. */
@@ -216,7 +228,7 @@ class ScoutActivity : ComponentActivity() {
     /** Google's own search by a picture shows the offers of shops, and similar things where there is no maker. */
     private fun lens() {
         val uri = kept("thing.jpg") ?: return
-        if (mode == Mode.SHOP) scout.hush() else scout.quiet()
+        if (scout.view.value.let { it.kind ?: it.place } == Mode.SHOP) scout.hush() else scout.quiet()
         for ((app, page) in LENS) try {
             startActivity(Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, uri).setComponent(ComponentName(app, page))
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri("", uri) })
@@ -243,70 +255,100 @@ class ScoutActivity : ComponentActivity() {
     @Composable
     private fun Screen() {
         val v by scout.view.collectAsStateWithLifecycle()
+        val kind = v.kind ?: v.place
+        // What lies there may be asked about anew by the orders of the new place.
+        LaunchedEffect(v.place) { steady.again(); sheet = Sheet.NONE }
         Column(Modifier.fillMaxSize().background(Palette.Back).systemBarsPadding()) {
-            Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Посмотреть ещё раз", role = Role.Button) { if (mode == Mode.SHOP || !v.searching || v.sides == 0) touched() }, Alignment.Center) {
+            Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Посмотреть", role = Role.Button) {
+                // A long search is not ended by a chance touch; what is only being told is.
+                if (sheet != Sheet.NONE) sheet = Sheet.NONE else if (!v.searching || v.sides == 0 || v.story.isNotEmpty() || kind == Mode.SHOP || kind == Mode.AUTO) touched()
+            }, Alignment.Center) {
                 AndroidView({ screen }, Modifier.fillMaxSize())
                 Box(Modifier.fillMaxWidth(Steady.WIDE).aspectRatio(1 / Steady.TALL).border(2.dp, if (v.busy || v.searching) Palette.Bright else Color.White.copy(alpha = .6f), RoundedCornerShape(24.dp)))
                 if (v.guess.isNotEmpty()) Text(v.guess, Modifier.align(Alignment.TopCenter).padding(12.dp).clip(CircleShape).background(Palette.Back.copy(alpha = .7f)).padding(horizontal = 14.dp, vertical = 6.dp), Palette.Heading)
             }
-            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
-                val said = v.find?.what.orEmpty().ifEmpty { if (v.story.isEmpty()) v.seen.said else "" }
-                if (v.advice.isNotEmpty()) Text(linked(v.advice), color = Palette.Heading, style = MaterialTheme.typography.titleMedium)
-                if (v.story.isNotEmpty()) Text(linked(v.story), color = Color.White, style = MaterialTheme.typography.bodyLarge)
-                else Text(said.ifEmpty { if (v.busy) "Смотрю…" else mode.hint }, color = if (said.isEmpty()) Palette.Muted else Color.White, style = MaterialTheme.typography.titleMedium)
-                // The map asks to be named.
-                if (mode == Mode.WALK && v.story.isNotEmpty() && v.sides == 0) Text("Карта: © участники OpenStreetMap, описания: Википедия. Коснитесь названия, чтобы проложить путь.", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
-                // Which shops and what money are meant depends on the country.
-                if (said.isEmpty() && !v.busy && (mode == Mode.SHOP || mode == Mode.FLEA)) Text("${v.land.name}, ${v.land.money.title}", color = Palette.Muted)
-                v.verdict?.let {
-                    Text(it.text, color = when (it.deal) { Deal.GOOD -> Palette.Bright; Deal.USUAL -> Palette.Heading; Deal.DEAR -> Palette.Warn; Deal.UNKNOWN -> Color.White }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+            Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
+                when {
+                    sheet == Sheet.PLACE -> Places(v)
+                    sheet == Sheet.AROUND -> Keys { for (w in Want.asked) Key(w.title) { sheet = Sheet.NONE; scout.look(w) } }
+                    v.question.isNotEmpty() -> {
+                        Text(v.question, color = Palette.Heading, style = MaterialTheme.typography.titleLarge)
+                        Text(if (v.hearing) "Слушаю. Скажите, например: в магазине. Или коснитесь." else "Коснитесь места или сразу снимка.", color = Palette.Muted)
+                        Keys { for (m in PLACES) Key(m.title) { Situation.name(m) } }
+                    }
+                    else -> Answer(v, kind)
                 }
-                if (v.searching && v.verdict == null && v.story.isEmpty()) Text(when (mode) { Mode.FLEA -> "Ищу, за сколько такие продавали…"; Mode.SHOP -> "Ищу цены: ${v.seen.name}"; Mode.MUSEUM -> "Ищу подробности…"; else -> "" }, color = Palette.Muted)
-                v.find?.let { f ->
-                    if (f.check.isNotEmpty()) Text("Проверьте: ${f.check}")
-                    if (f.about.isNotEmpty()) Text(linked(f.about))
-                    for (e in f.examples) Text(linked("• $e"), color = Palette.Muted)
-                    if (f.sure.isNotEmpty()) Text("Уверенность: ${f.sure}", color = Palette.Muted)
-                }
-                v.market?.let { m ->
-                    val money = v.land.money
-                    val range = listOfNotNull(v.seen.tag?.takeIf { mode == Mode.SHOP }?.let { "на ценнике ${money.say(it)}" }, m.usual?.let { "обычно ${money.say(it)}" }, m.low?.let { "от ${money.say(it)}" }).joinToString(", ")
-                    Text(linked((if (mode == Mode.FLEA) "Новая вещь в магазинах. " else "") + "${m.name}: $range. " + if (m.url.isEmpty()) m.from else "[${m.from}](${m.url})"), color = Palette.Muted)
-                }
-                for (t in listOf(v.trouble, trouble)) if (t.isNotEmpty()) Text(t, color = Palette.Warn)
-                if (percent >= 0) Text("Скачиваю модели для телефона, $percent %. Смотреть можно уже сейчас.", color = Palette.Muted)
             }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp), Arrangement.spacedBy(8.dp)) {
-                for (m in Mode.entries) Key(m.title, m == mode) { turn(m) }
-            }
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
-                if (mode.go.isNotEmpty()) Key(mode.go) { touched() }
-                if (mode == Mode.WALK) for (w in Want.entries.sortedBy { it != Want.SIGHTS }) Key(w.title) { scout.look(w) }
-                if (mode.side.isNotEmpty() && v.sides > 0) Key(mode.side) { touched(Wish.SIDE) }
-                if (v.sides > 0 || v.seen.said.isNotEmpty()) { Key("Спросить") { ask() }; Key("Объектив") { lens() } }
-                else if (lacking && percent < 0) Key("Скачать модели, 115 МБ") { fetch() }
-                Key("Голос", aloud) { aloud = !aloud; settings.scoutAloud = aloud; if (!aloud) scout.quiet() }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
+                val each = Modifier.weight(1f)
+                Key("Что рядом", sheet == Sheet.AROUND, each) { sheet = if (sheet == Sheet.AROUND) Sheet.NONE else Sheet.AROUND }
+                if (v.sides > 0) Key("Спросить", modifier = each) { ask() }
+                Key("${v.place.title} ▾", sheet == Sheet.PLACE || v.place != Mode.AUTO, each) { sheet = if (sheet == Sheet.PLACE) Sheet.NONE else Sheet.PLACE }
             }
         }
     }
 
-    private fun turn(to: Mode) {
-        if (mode == to) return
-        mode = to
-        settings.scoutMode = to.name
-        wished = Wish.NONE
-        steady.again()
-        scout.turn(to)
+    /** Where one is, when it is not to be guessed, and what is set once. */
+    @Composable
+    private fun Places(v: Scout.View) {
+        Text("Где вы? Можно не выбирать: в режиме «Авто» место определится само. Выбор действует полчаса.", color = Palette.Muted)
+        Keys { for (m in listOf(Mode.AUTO) + PLACES) Key(m.title, m == v.place) { sheet = Sheet.NONE; Situation.name(m) } }
+        Keys {
+            Key("Говорить вслух", aloud) { aloud = !aloud; settings.scoutAloud = aloud; if (!aloud) scout.quiet() }
+            Key("Спрашивать, где я", asks) { asks = !asks; settings.scoutAsks = asks }
+        }
     }
 
     @Composable
-    private fun Key(title: String, active: Boolean = false, onClick: () -> Unit) = Box(Modifier.clip(CircleShape).background(Palette.Card).border(1.dp, if (active) Palette.Accent else Palette.Line, CircleShape)
-        .clickable(role = Role.Button, onClick = onClick).heightIn(min = 44.dp).padding(horizontal = 16.dp), Alignment.Center) { Text(title, color = if (active) Palette.Accent else Color.White, style = MaterialTheme.typography.labelLarge) }
+    private fun Answer(v: Scout.View, kind: Mode) {
+        val said = v.find?.what.orEmpty().ifEmpty { if (v.story.isEmpty()) v.seen.said else "" }
+        if (v.advice.isNotEmpty()) Text(linked(v.advice), color = Palette.Heading, style = MaterialTheme.typography.titleMedium)
+        if (v.story.isNotEmpty()) Text(linked(v.story), color = Color.White, style = MaterialTheme.typography.bodyLarge)
+        else Text(said.ifEmpty { if (v.busy) "Смотрю…" else v.place.hint }, color = if (said.isEmpty()) Palette.Muted else Color.White, style = MaterialTheme.typography.titleMedium)
+        // The map asks to be named.
+        if (v.want != null && v.story.isNotEmpty()) Text("Карта: © участники OpenStreetMap, описания: Википедия. Коснитесь названия, чтобы проложить путь.", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
+        // Which shops and what money are meant depends on the country.
+        if (said.isEmpty() && !v.busy && (kind == Mode.SHOP || kind == Mode.FLEA)) Text("${v.land.name}, ${v.land.money.title}", color = Palette.Muted)
+        v.verdict?.let {
+            Text(it.text, color = when (it.deal) { Deal.GOOD -> Palette.Bright; Deal.USUAL -> Palette.Heading; Deal.DEAR -> Palette.Warn; Deal.UNKNOWN -> Color.White }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        }
+        if (v.searching && v.verdict == null && v.story.isEmpty()) when (kind) { Mode.FLEA -> "Ищу, за сколько такие продавали…"; Mode.SHOP -> "Ищу цены: ${v.seen.name}"; Mode.MUSEUM, Mode.WALK -> "Ищу подробности…"; Mode.MENU -> "Перевожу…"; else -> null }?.let { Text(it, color = Palette.Muted) }
+        v.find?.let { f ->
+            if (f.check.isNotEmpty()) Text("Проверьте: ${f.check}")
+            if (f.about.isNotEmpty()) Text(linked(f.about))
+            for (e in f.examples) Text(linked("• $e"), color = Palette.Muted)
+            if (f.sure.isNotEmpty()) Text("Уверенность: ${f.sure}", color = Palette.Muted)
+        }
+        v.market?.let { m ->
+            val money = v.land.money
+            val range = listOfNotNull(v.seen.tag?.takeIf { kind == Mode.SHOP }?.let { "на ценнике ${money.say(it)}" }, m.usual?.let { "обычно ${money.say(it)}" }, m.low?.let { "от ${money.say(it)}" }).joinToString(", ")
+            Text(linked((if (kind == Mode.FLEA) "Новая вещь в магазинах. " else "") + "${m.name}: $range. " + if (m.url.isEmpty()) m.from else "[${m.from}](${m.url})"), color = Palette.Muted)
+        }
+        for (t in listOf(v.trouble, trouble)) if (t.isNotEmpty()) Text(t, color = Palette.Warn)
+        if (v.sides > 0 && !v.busy) Keys {
+            if (kind.side.isNotEmpty()) Key(kind.side) { touched(Wish.SIDE) }
+            Key("Google Объектив") { lens() }
+        }
+        if (percent >= 0) Text("Скачиваю модели для телефона, $percent %. Смотреть можно уже сейчас.", color = Palette.Muted)
+        else if (lacking) Key("Скачать модели, 115 МБ") { fetch() }
+    }
+
+    /** As many in a row as there is room for, the rest below: nothing hides behind the edge. */
+    @Composable
+    private fun Keys(content: @Composable () -> Unit) = FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { content() }
+
+    @Composable
+    private fun Key(title: String, active: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) = Box(modifier.clip(CircleShape).background(Palette.Card).border(1.dp, if (active) Palette.Accent else Palette.Line, CircleShape)
+        .clickable(role = Role.Button, onClick = onClick).heightIn(min = 44.dp).padding(horizontal = 14.dp), Alignment.Center) {
+        Text(title, color = if (active) Palette.Accent else Color.White, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 
     private companion object {
         const val TAG = "Scout"
         /** So often a frame is glanced at: coarse brightness only, that costs next to nothing. */
         const val EVERY_MS = 80L
+        /** What one may choose by hand. */
+        val PLACES = Mode.entries - Mode.AUTO - Mode.TALK
         val LENS = listOf("com.google.android.googlequicksearchbox" to "com.google.android.apps.search.lens.LensShareEntryPointActivity",
             "com.google.ar.lens" to "com.google.vr.apps.ornament.app.lens.LensLauncherActivity")
     }

@@ -104,14 +104,14 @@ class ScoutTest {
         val german = Land.of("de")!!
         for (mode in Mode.entries) {
             assertTrue(mode.name, "Германия" in mode.orders(german)); assertFalse(mode.name, "крон" in mode.orders(german))
-            assertTrue(mode.question.isNotEmpty()); assertEquals(mode == Mode.SHOP, mode.go.isEmpty())
+            assertTrue(mode.question.isNotEmpty());
         }
         assertTrue("kleinanzeigen.de" in Mode.FLEA.orders(german))
         assertTrue("Прага, музей" in Mode.MUSEUM.orders(Land.HOME, "Прага, музей")); assertFalse("Телефон сейчас" in Mode.MUSEUM.orders(Land.HOME))
-        assertTrue(Mode.FLEA.glance(german).isNotEmpty() && Mode.MUSEUM.glance(german).isNotEmpty()); assertEquals("", Mode.TALK.glance(german))
+        assertTrue(Mode.FLEA.glance(german).isNotEmpty()); assertEquals("", Mode.TALK.glance(german))
         // Of a menu only the advice is heard.
         assertEquals("Возьмите гуляш", Mode.MENU.aloud("\nВозьмите гуляш\nСуп, 80")); assertEquals("а\nб", Mode.MUSEUM.aloud("а\nб"))
-        assertEquals(Mode.SHOP, Mode.of("что-то старое")); assertNull(Land.of("XX"))
+        assertEquals(Mode.AUTO, Mode.of("что-то старое")); assertNull(Land.of("XX"))
     }
 
     @Test fun threeLinesOfTheAi() {
