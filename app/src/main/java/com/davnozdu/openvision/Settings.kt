@@ -94,11 +94,13 @@ class Settings(context: Context) {
     val googleThere get() = googleKey.isNotBlank() && (health.rest(GOOGLE) == null || health.due(GOOGLE))
     /** ChatGPT's plan when it is there but another AI answers: its search is paid for already. */
     fun planned(): Model? = if (answers("chatgpt") && health.rest("chatgpt") == null) client("chatgpt") else null
+    /** Its time of rest may be over without anybody having asked it since. */
+    private val planThere get() = answers("chatgpt") && (health.rest("chatgpt") == null || health.due("chatgpt"))
     /** A quick search of ChatGPT's plan among [sites] only. */
-    fun seeker(sites: List<String>): Model? = if (answers("chatgpt") && health.rest("chatgpt") == null)
+    fun seeker(sites: List<String>): Model? = if (planThere)
         PlanClient(ChatGptPlan(this), model("chatgpt").let { if (Responses.light(it)) it else "" }, "none", sites = sites) else null
     /** ChatGPT's clever model with a search of its own, for what may take its time; null without the plan. */
-    fun expert(): Model? = if (answers("chatgpt") && health.rest("chatgpt") == null) client("chatgpt", true) else null
+    fun expert(): Model? = if (planThere) client("chatgpt", true) else null
     var searchKey: String
         get() = pasted(secret("search_key"))
         set(v) = keep("search_key", v)

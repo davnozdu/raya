@@ -144,8 +144,11 @@ class ScoutTest {
 
     @Test fun theSearchKeepsToItsSites() {
         val tools = JSONArray("""[{"type":"function","function":{"name":"web_search"}}]""")
-        val search = Responses.request("m", emptyList(), tools, sites = listOf("zbozi.cz")).getJSONArray("tools").getJSONObject(1)
+        val search = Responses.request("m", emptyList(), tools, sites = listOf("zbozi.cz")).getJSONArray("tools").getJSONObject(0)
+        assertEquals("web_search", search.getString("type"))
         assertEquals("zbozi.cz", search.getJSONObject("filters").getJSONArray("allowed_domains").getString(0))
-        assertFalse(Responses.request("m", emptyList(), tools).getJSONArray("tools").getJSONObject(1).has("filters"))
+        val plain = Responses.request("m", emptyList(), tools).getJSONArray("tools")
+        // An empty group of functions is refused.
+        assertEquals(1, plain.length()); assertFalse(plain.getJSONObject(0).has("filters"))
     }
 }

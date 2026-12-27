@@ -344,11 +344,12 @@ object Responses {
                 val f = tools.getJSONObject(i).getJSONObject("function")
                 if (!ownSearch || f.getString("name") != SEARCH) list.put(JSONObject(f.toString()).put("type", "function"))
             }
-            // The plan takes functions only in a group.
-            val all = JSONArray().put(JSONObject().put("type", "namespace").put("name", GROUP).put("description", "Возможности очков и телефона.").put("tools", list))
+            // The plan takes functions only in a group, and refuses an empty one: a mere search has none.
+            val all = JSONArray()
+            if (list.length() > 0) all.put(JSONObject().put("type", "namespace").put("name", GROUP).put("description", "Возможности очков и телефона.").put("tools", list))
             if (ownSearch) all.put(JSONObject().put("type", SEARCH).put("search_context_size", search)
                 .apply { if (sites.isNotEmpty()) put("filters", JSONObject().put("allowed_domains", JSONArray(sites))) })
-            body.put("tools", all)
+            if (all.length() > 0) body.put("tools", all)
         }
         return body
     }

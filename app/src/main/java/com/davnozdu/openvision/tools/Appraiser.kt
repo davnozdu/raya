@@ -4,6 +4,7 @@ import android.util.Log
 import com.davnozdu.openvision.Settings
 import com.davnozdu.openvision.llm.LlmClient
 import com.davnozdu.openvision.llm.LlmException
+import com.davnozdu.openvision.llm.Why
 import java.io.IOException
 
 /** What an old or used thing is worth: shops do not know that, only sales of such things do. The clever AI looks at all the pictures, reads the
@@ -17,7 +18,7 @@ class Appraiser(private val settings: Settings) {
             try {
                 expert.reply(listOf(LlmClient.message("system", ORDER), LlmClient.images("Что это и за сколько такие продают?", pictures)), Prices.SEARCH) { spoke = true; onText(it) }
                 return
-            } catch (e: LlmException) { if (spoke) throw e; Log.i("Appraiser", "the plan did not look it up: ${e.message}") }
+            } catch (e: LlmException) { if (spoke) throw e; settings.health.let { h -> if (e.why == Why.LIMIT) h.ill("chatgpt", 20 * 60_000L, e.message.orEmpty()) }; Log.i("Appraiser", "the plan did not look it up: ${e.message}") }
         }
         // Another AI cannot look things up by itself: Google does it for it, by the name alone.
         val found = byGoogle(guess())
