@@ -14,6 +14,7 @@ import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.CaptureResult
 import android.hardware.camera2.TotalCaptureResult
 import android.net.ConnectivityManager
+import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
@@ -38,6 +39,7 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -75,8 +77,8 @@ import androidx.lifecycle.lifecycleScope
 import com.davnozdu.openvision.sight.Steady
 import com.davnozdu.openvision.sight.TextReader
 import com.davnozdu.openvision.sight.Things
-import com.davnozdu.openvision.text.Bargain
 import com.davnozdu.openvision.text.Deal
+import com.davnozdu.openvision.text.Mode
 import com.davnozdu.openvision.ui.AppTheme
 import com.davnozdu.openvision.ui.Palette
 import com.davnozdu.openvision.ui.linked
@@ -105,8 +107,8 @@ class ScoutActivity : ComponentActivity() {
     private lateinit var screen: PreviewView
 
     private var aloud by mutableStateOf(true)
-    /** At a flea market nothing is asked by itself: an answer takes long, and a hand that moves on must not end it. */
-    private var old by mutableStateOf(false)
+    /** Only in a shop something is asked by itself: elsewhere an answer takes long, and a hand that moves on must not end it. */
+    private var mode by mutableStateOf(Mode.SHOP)
     private var percent by mutableIntStateOf(-1)
     private var lacking by mutableStateOf(false)
     private var trouble by mutableStateOf("")
@@ -118,7 +120,8 @@ class ScoutActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         aloud = settings.scoutAloud && !intent.getBooleanExtra("quiet", false)
-        old = if (intent.hasExtra("old")) intent.getBooleanExtra("old", false) else settings.scoutOld
+        mode = Mode.of(intent.getStringExtra("mode") ?: settings.scoutMode)
+        scout.turn(mode)
         screen = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FIT_CENTER }
         setContent { AppTheme { Screen() } }
         lacking = !Things.ready(this) || !TextReader.ready(this)
@@ -129,14 +132,14 @@ class ScoutActivity : ComponentActivity() {
         val given = intent.getStringExtra("picture")
         if (given != null) lifecycleScope.launch {
             // Nobody's own picture: what was found may stand in the log.
-            launch { scout.view.collect { v -> if (!v.busy && !v.searching && v.seen.said.isNotEmpty()) "$v".chunked(1000).forEach { Log.i("ScoutGiven", it) } } }
-            withContext(Dispatchers.IO) { BitmapFactory.decodeFile(File(getExternalFilesDir(null), File(given).name).path) }?.let { if (old) scout.show(it, false) else scout.offer(it, true) }
+            launch { scout.view.collect { v -> if (!v.busy && !v.searching && (v.seen.said.isNotEmpty() || v.story.isNotEmpty())) "$v".chunked(1000).forEach { Log.i("ScoutGiven", it) } } }
+            withContext(Dispatchers.IO) { BitmapFactory.decodeFile(File(getExternalFilesDir(null), File(given).name).path) }?.let { if (mode == Mode.SHOP) scout.offer(it, true) else scout.show(it, false) }
         } else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) open() else permission.launch(Manifest.permission.CAMERA)
     }
 
-    override fun onStart() { super.onStart(); scout.shown = true }
-    /** What a flea market's thing is worth is still looked for: the answer will be there when the screen is seen again. */
-    override fun onStop() { scout.shown = false; if (old) scout.quiet() else scout.hush(); super.onStop() }
+    override fun onStart() { super.onStart(); scout.here() }
+    /** Outside a shop the answer is still looked for: it will be there when the screen is seen again. */
+    override fun onStop() { scout.shown = false; if (mode == Mode.SHOP) scout.hush() else scout.quiet(); super.onStop() }
     override fun onDestroy() { scout.close(); super.onDestroy() }
 
     private fun fetch() {
@@ -184,7 +187,7 @@ class ScoutActivity : ComponentActivity() {
     private fun watch(image: ImageProxy) {
         val now = SystemClock.elapsedRealtime()
         val wish = wished
-        if (wish == Wish.NONE && (old || now - looked < EVERY_MS)) return
+        if (wish == Wish.NONE && (mode != Mode.SHOP || now - looked < EVERY_MS || scout.talking())) return
         looked = now
         val turn = image.imageInfo.rotationDegrees
         val zone = Steady.frame(image.width, image.height, turn % 180 != 0)
@@ -196,7 +199,7 @@ class ScoutActivity : ComponentActivity() {
         val all = image.toBitmap()
         val thing = Bitmap.createBitmap(all, zone.left, zone.top, zone.width, zone.height, Matrix().apply { postRotate(turn.toFloat()) }, true)
         if (thing !== all) all.recycle()
-        if (old) scout.show(thing, wish == Wish.SIDE) else scout.offer(thing, wish == Wish.LOOK)
+        if (mode == Mode.SHOP) scout.offer(thing, wish == Wish.LOOK) else scout.show(thing, wish == Wish.SIDE)
     }
 
     /** Another part of the app may have taken the camera meanwhile. */
@@ -208,11 +211,8 @@ class ScoutActivity : ComponentActivity() {
 
     /** Google's own search by a picture shows the offers of shops, and similar things where there is no maker. */
     private fun lens() {
-        val jpeg = scout.picture ?: return
-        val uri = try {
-            FileProvider.getUriForFile(this, "$packageName.shared", File(cacheDir, "lens").apply { mkdirs() }.resolve("thing.jpg").apply { writeBytes(jpeg) })
-        } catch (e: IOException) { trouble = "Снимок не сохранился."; return }
-        if (old) scout.quiet() else scout.hush()
+        val uri = kept("thing.jpg") ?: return
+        if (mode == Mode.SHOP) scout.hush() else scout.quiet()
         for ((app, page) in LENS) try {
             startActivity(Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM, uri).setComponent(ComponentName(app, page))
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri("", uri) })
@@ -221,22 +221,40 @@ class ScoutActivity : ComponentActivity() {
         trouble = "Google Объектив на телефоне не найден."
     }
 
+    private fun kept(name: String): Uri? {
+        val jpeg = scout.picture ?: return null
+        return try {
+            FileProvider.getUriForFile(this, "$packageName.shared", File(cacheDir, "lens").apply { mkdirs() }.resolve(name).apply { writeBytes(jpeg) })
+        } catch (e: IOException) { trouble = "Снимок не сохранился."; null }
+    }
+
+    /** One goes on asking about it aloud: the assistant takes the picture and all that is known of it. */
+    private fun ask() {
+        val uri = kept("asked.jpg") ?: return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { trouble = "Чтобы спрашивать голосом, один раз включите «Раю» на главном экране."; return }
+        scout.hush()
+        AssistantService.show(this, uri, scout.about())
+    }
+
     @Composable
     private fun Screen() {
         val v by scout.view.collectAsStateWithLifecycle()
         Column(Modifier.fillMaxSize().background(Palette.Back).systemBarsPadding()) {
-            Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Посмотреть ещё раз", role = Role.Button) { if (!old || !v.searching) touched() }, Alignment.Center) {
+            Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Посмотреть ещё раз", role = Role.Button) { if (mode == Mode.SHOP || !v.searching) touched() }, Alignment.Center) {
                 AndroidView({ screen }, Modifier.fillMaxSize())
                 Box(Modifier.fillMaxWidth(Steady.WIDE).aspectRatio(1 / Steady.TALL).border(2.dp, if (v.busy || v.searching) Palette.Bright else Color.White.copy(alpha = .6f), RoundedCornerShape(24.dp)))
                 if (v.guess.isNotEmpty()) Text(v.guess, Modifier.align(Alignment.TopCenter).padding(12.dp).clip(CircleShape).background(Palette.Back.copy(alpha = .7f)).padding(horizontal = 14.dp, vertical = 6.dp), Palette.Heading)
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
-                val said = v.find?.what.orEmpty().ifEmpty { v.seen.said }
-                Text(said.ifEmpty { if (v.busy) "Смотрю…" else if (old) "Наведите рамку на вещь и коснитесь снимка" else "Наведите рамку на вещь и задержите руку" }, color = if (said.isEmpty()) Palette.Muted else Color.White, style = MaterialTheme.typography.titleMedium)
+                val said = v.find?.what.orEmpty().ifEmpty { if (v.story.isEmpty()) v.seen.said else "" }
+                if (v.story.isNotEmpty()) Text(linked(v.story), color = Color.White, style = MaterialTheme.typography.bodyLarge)
+                else Text(said.ifEmpty { if (v.busy) "Смотрю…" else mode.hint }, color = if (said.isEmpty()) Palette.Muted else Color.White, style = MaterialTheme.typography.titleMedium)
+                // Which shops and what money are meant depends on the country.
+                if (said.isEmpty() && !v.busy && (mode == Mode.SHOP || mode == Mode.FLEA)) Text("${v.land.name}, ${v.land.money.title}", color = Palette.Muted)
                 v.verdict?.let {
                     Text(it.text, color = when (it.deal) { Deal.GOOD -> Palette.Bright; Deal.USUAL -> Palette.Heading; Deal.DEAR -> Palette.Warn; Deal.UNKNOWN -> Color.White }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 }
-                if (v.searching && v.verdict == null) Text(if (old) "Ищу, за сколько такие продавали…" else "Ищу цены: ${v.seen.name}", color = Palette.Muted)
+                if (v.searching && v.verdict == null && v.story.isEmpty()) Text(when (mode) { Mode.FLEA -> "Ищу, за сколько такие продавали…"; Mode.SHOP -> "Ищу цены: ${v.seen.name}"; Mode.MUSEUM -> "Ищу подробности…"; else -> "" }, color = Palette.Muted)
                 v.find?.let { f ->
                     if (f.check.isNotEmpty()) Text("Проверьте: ${f.check}")
                     if (f.about.isNotEmpty()) Text(linked(f.about))
@@ -244,33 +262,33 @@ class ScoutActivity : ComponentActivity() {
                     if (f.sure.isNotEmpty()) Text("Уверенность: ${f.sure}", color = Palette.Muted)
                 }
                 v.market?.let { m ->
-                    val range = listOfNotNull(v.seen.tag?.takeIf { !old }?.let { "на ценнике ${Bargain.crowns(it)}" }, m.usual?.let { "обычно ${Bargain.crowns(it)}" }, m.low?.let { "от ${Bargain.crowns(it)}" }).joinToString(", ")
-                    Text(linked((if (old) "Новая вещь в магазинах. " else "") + "${m.name}: $range. " + if (m.url.isEmpty()) m.from else "[${m.from}](${m.url})"), color = Palette.Muted)
+                    val money = v.land.money
+                    val range = listOfNotNull(v.seen.tag?.takeIf { mode == Mode.SHOP }?.let { "на ценнике ${money.say(it)}" }, m.usual?.let { "обычно ${money.say(it)}" }, m.low?.let { "от ${money.say(it)}" }).joinToString(", ")
+                    Text(linked((if (mode == Mode.FLEA) "Новая вещь в магазинах. " else "") + "${m.name}: $range. " + if (m.url.isEmpty()) m.from else "[${m.from}](${m.url})"), color = Palette.Muted)
                 }
                 for (t in listOf(v.trouble, trouble)) if (t.isNotEmpty()) Text(t, color = Palette.Warn)
                 if (percent >= 0) Text("Скачиваю модели для телефона, $percent %. Смотреть можно уже сейчас.", color = Palette.Muted)
             }
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp), Arrangement.spacedBy(8.dp)) {
-                Key("Магазин", !old) { place(false) }
-                Key("Барахолка", old) { place(true) }
-                Key("Голос", aloud) { aloud = !aloud; settings.scoutAloud = aloud; if (!aloud) scout.quiet() }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp), Arrangement.spacedBy(8.dp)) {
+                for (m in Mode.entries) Key(m.title, m == mode) { turn(m) }
             }
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
-                if (old) Key("Оценить") { touched() }
-                if (old && v.sides > 0) Key("Другая сторона") { touched(Wish.SIDE) }
-                if (v.sides > 0 || v.seen.said.isNotEmpty()) Key("Объектив") { lens() }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
+                if (mode.go.isNotEmpty()) Key(mode.go) { touched() }
+                if (mode.side.isNotEmpty() && v.sides > 0) Key(mode.side) { touched(Wish.SIDE) }
+                if (v.sides > 0 || v.seen.said.isNotEmpty()) { Key("Спросить") { ask() }; Key("Объектив") { lens() } }
                 else if (lacking && percent < 0) Key("Скачать модели, 115 МБ") { fetch() }
+                Key("Голос", aloud) { aloud = !aloud; settings.scoutAloud = aloud; if (!aloud) scout.quiet() }
             }
         }
     }
 
-    private fun place(flea: Boolean) {
-        if (old == flea) return
-        old = flea
-        settings.scoutOld = flea
+    private fun turn(to: Mode) {
+        if (mode == to) return
+        mode = to
+        settings.scoutMode = to.name
         wished = Wish.NONE
         steady.again()
-        scout.anew()
+        scout.turn(to)
     }
 
     @Composable

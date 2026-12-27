@@ -34,13 +34,13 @@ object Zbozi {
         val to = html.indexOf("</script>", from)
         if (from <= 0 || to < 0) return null
         val data = JSONObject(html.substring(from, to)).optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("data") ?: return null
-        val usual = data.optInt("medianPrice") / 100
+        val usual = data.optInt("medianPrice")
         if (usual <= 0) return null
         val offers = data.optJSONObject("offers")
         val items = offers?.optJSONArray("items")
         // A case for the headphones is offered among the headphones.
-        val best = (0 until (items?.length() ?: 0)).mapNotNull { items!!.optJSONObject(it) }.filter { it.optInt("price") / 100 >= usual * Bargain.CHEAPEST }.minByOrNull { it.optInt("price") }
-        val low = best?.let { it.optInt("price") / 100 } ?: (data.optInt("minPrice") / 100).takeIf { it >= usual * Bargain.CHEAPEST }
+        val best = (0 until (items?.length() ?: 0)).mapNotNull { items!!.optJSONObject(it) }.filter { it.optInt("price") >= usual * Bargain.CHEAPEST }.minByOrNull { it.optInt("price") }
+        val low = best?.optInt("price") ?: data.optInt("minPrice").takeIf { it >= usual * Bargain.CHEAPEST }
         return Market(data.optString("name"), usual, low, best?.optJSONObject("shop")?.optString("name").orEmpty(), "Zboží.cz", url, offers?.optInt("offersCount") ?: 0)
     }
 }

@@ -95,7 +95,7 @@ fun VoiceScreen(state: AssistantState, glasses: GlassesStatus, actions: Actions,
         Spacer(Modifier.height(10.dp))
         Pill(actions.scout) {
             Icon(Icons.Search, null, Modifier.size(20.dp), Palette.Accent)
-            Text("Что это и почём", style = MaterialTheme.typography.labelLarge)
+            Text("Что передо мной", style = MaterialTheme.typography.labelLarge)
         }
     }
 }

@@ -124,6 +124,8 @@ class Assistant(
     @Volatile private var peak = 0
     private var opening = false
     private var picture: Photo? = null
+    /** What another screen has found out about [picture]. */
+    private var known = ""
     private var asked = false
     private class TooLong : IOException()
     /** What the small model has understood and the owner has not confirmed yet. */
@@ -345,12 +347,14 @@ class Assistant(
         keepListening()
     }
 
-    fun show(photo: Photo) {
+    /** [about]: what is known of it already, for the AI. */
+    fun show(photo: Photo, about: String = "") {
         interrupt()
         fulfilled = false
         ordered = false
         picture = photo
-        speak("Вижу картинку. Что вы хотите о ней узнать?")
+        known = about
+        speak(if (about.isEmpty()) "Вижу картинку. Что вы хотите о ней узнать?" else "Спрашивайте.")
     }
 
     fun close() {
@@ -1389,7 +1393,8 @@ class Assistant(
         // A frame of the running camera is small anyway; a picture that was taken goes whole.
         val whole = photo != null || picture != null || !state.value.cameraOn
         val shown = photo ?: picture ?: if (state.value.cameraOn) camera.capture() else if (LocalCommand.last(question)) last() else null
-        if (photo == null) picture = null
+        val about = if (photo == null && picture != null && known.isNotEmpty()) "\n\n[$known]" else ""
+        if (photo == null) { picture = null; known = "" }
         if (shown != null) keep(shown, false, question)
         var read = ""
         turn += if (shown != null && whole) {
@@ -1399,7 +1404,7 @@ class Assistant(
                 if (talk == startedAt) { history += image(question, shown, true); history += LlmClient.message("assistant", "На снимке написано: «${seen.said}»"); trimHistory() }
                 return
             }
-            read = seen.text
+            read = about + seen.text
             val words = (if (note.isEmpty()) question else "$question\n\n[$note]") + read
             if (seen.jpeg == null) LlmClient.message("user", words) else LlmClient.image(words, seen.jpeg)
         } else if (shown != null) image(question, shown) else LlmClient.message("user", question)

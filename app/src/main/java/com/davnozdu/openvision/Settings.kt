@@ -187,10 +187,12 @@ class Settings(context: Context) {
     var sharpAtOnce by flag("sharp_at_once", true)
     /** Text in pictures is read on the phone, see [com.davnozdu.openvision.sight.TextReader]. On trial. */
     var readText by flag("read_text", false)
-    /** The screen «Что это и почём» says its answers aloud, see [Scout]. */
+    /** The screen «Что передо мной» says its answers aloud, see [Scout]. */
     var scoutAloud by flag("scout_aloud", true)
-    /** It is at a flea market: old and used things, no hurry. */
-    var scoutOld by flag("scout_old", false)
+    /** The place it was last used in, see [com.davnozdu.openvision.text.Mode]. */
+    var scoutMode by text("scout_mode", "SHOP")
+    /** The country of the last mobile network, see [com.davnozdu.openvision.tools.Whereabouts]. */
+    var land by text("land", "CZ")
     /** Photos show the lower middle of what the wide lens sees; otherwise all of it. */
     var closePhoto by flag("close_photo", false)
     val photoCloser get() = if (closePhoto) 1.5f else 1f

@@ -6,9 +6,9 @@ data class Appraisal(val what: String, val low: Int?, val high: Int?, val sure: 
     val sold get() = examples.count { SOLD.containsMatchIn(it) && LINK.containsMatchIn(it) }
 
     /** [tag]: what the seller wants, when that can be seen. */
-    fun verdict(tag: Int?): Judgement {
+    fun verdict(tag: Int?, money: Money): Judgement {
         if (low == null || high == null) return Judgement(Deal.UNKNOWN, "За сколько такие продают, найти не удалось.")
-        val usual = if (low == high) "около ${Bargain.crowns(low)}" else "от $low до $high ${if (high % 10 == 1 && high % 100 != 11) "кроны" else "крон"}"
+        val usual = money.range(low, high)
         val basis = if (sold == 0) " Проданных таких не нашлось, это прикидка." else ""
         return when {
             tag == null -> Judgement(Deal.UNKNOWN, "Такие стоят $usual.$basis")
@@ -19,14 +19,15 @@ data class Appraisal(val what: String, val low: Int?, val high: Int?, val sure: 
     }
 
     /** For the ears; the rest is on the screen. */
-    fun aloud(tag: Int?) = listOf(if (sure.startsWith("низк", ignoreCase = true)) "Узнала неуверенно" else "", what, verdict(tag).text, check)
+    fun aloud(tag: Int?, money: Money) = listOf(if (sure.startsWith("низк", ignoreCase = true)) "Узнала неуверенно" else "", what, verdict(tag, money).text, check)
         .map { it.trim().trimEnd('.') }.filter { it.isNotEmpty() }.joinToString(". ", postfix = ".")
 
     companion object {
         private val SOLD = Regex("(?<!не )продан", RegexOption.IGNORE_CASE)
+        /** ChatGPT names its sources in brackets after whatever it says. */
+        private val CITED = Regex("\\s*\\((?:\\[[^\\]]+]\\([^)]*\\)[,;\\s]*)+\\)")
         private val LINK = Regex("https?://\\S+")
         private val label = Regex("^[*#\\s-]*(ЧТО|ЦЕНА|УВЕРЕННОСТЬ|ВАЖНО|О ВЕЩИ|ПРИМЕР)[*\\s\\d]*:[*\\s]*(.*)$", RegexOption.IGNORE_CASE)
-        private val amount = Regex("\\d{1,3}(?:[ \\u00a0\\u202f.]\\d{3})+(?!\\d)|\\d+")
 
         /** Null while there is nothing yet to show. */
         fun of(answer: String): Appraisal? {
@@ -38,11 +39,12 @@ data class Appraisal(val what: String, val low: Int?, val high: Int?, val sure: 
                 if (m != null) at = m.groupValues[1].uppercase()
                 val text = (m?.groupValues?.get(2) ?: line).trim()
                 if (text.isEmpty() || at.isEmpty() || text == "-") continue
-                if (at == "ПРИМЕР") examples += text.trimStart('-', '•', '*', ' ') else said[at] = listOfNotNull(said[at], text).joinToString(" ")
+                if (at == "ПРИМЕР") examples += text.trimStart('-', '•', '*', ' ').let { CITED.replace(it, "").takeIf(LINK::containsMatchIn) ?: it } else said[at] = listOfNotNull(said[at], text).joinToString(" ")
             }
             if (said.isEmpty()) return null
-            val range = amount.findAll(said["ЦЕНА"].orEmpty()).mapNotNull { it.value.filter(Char::isDigit).toIntOrNull() }.filter { it > 0 }.take(2).toList()
-            return Appraisal(said["ЧТО"].orEmpty(), range.minOrNull(), range.maxOrNull(), said["УВЕРЕННОСТЬ"].orEmpty(), said["ВАЖНО"].orEmpty(), said["О ВЕЩИ"].orEmpty(), examples)
+            val range = Money.amounts(said["ЦЕНА"].orEmpty()).take(2)
+            fun plain(name: String) = CITED.replace(said[name].orEmpty(), "").trim()
+            return Appraisal(plain("ЧТО"), range.minOrNull(), range.maxOrNull(), plain("УВЕРЕННОСТЬ"), plain("ВАЖНО"), said["О ВЕЩИ"].orEmpty(), examples)
         }
     }
 }

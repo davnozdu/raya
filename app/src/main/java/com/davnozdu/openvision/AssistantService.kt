@@ -62,6 +62,8 @@ class AssistantService : LifecycleService() {
     private var route: AudioRoute? = null
     private var starting = false
     private var listenAtOnce = false
+    /** A picture that was shown before she was on. */
+    private var shownFirst: Pair<Photo, String>? = null
     private var wanted = false
     private var allLanguages = false
     private val changing = Mutex()
@@ -89,7 +91,11 @@ class AssistantService : LifecycleService() {
             DICTATE -> assistant?.dictate(Assistant.state.value.dictating == 0L)
             REMIND -> assistant?.remind(intent.getStringExtra(TEXT).orEmpty())
             TRANSLATE -> assistant?.translator(!Assistant.state.value.translating)
-            PICTURE -> intent.data?.let { assistant?.show(Photo.of(this, it)) }
+            PICTURE -> intent.data?.let { uri ->
+                val about = intent.getStringExtra(TEXT).orEmpty()
+                val brain = assistant
+                if (brain != null) brain.show(Photo.of(this, uri), about) else { shownFirst = Photo.of(this, uri) to about; if (!starting) { starting = true; begin() } }
+            }
             // Called while it is there already: a call is a tap.
             else -> if (starting) { if (intent?.getBooleanExtra(LISTEN, false) == true) assistant?.call() ?: run { listenAtOnce = true } } else { starting = true; listenAtOnce = intent?.getBooleanExtra(LISTEN, false) == true; begin() }
         }
@@ -161,7 +167,8 @@ class AssistantService : LifecycleService() {
             }
             brain.start()
             if (settings.alwaysListen) microphone(true)
-            if (listenAtOnce) brain.call()
+            val first = shownFirst
+            if (first != null) { shownFirst = null; brain.show(first.first, first.second) } else if (listenAtOnce) brain.call()
         }
     }
 
@@ -300,8 +307,9 @@ class AssistantService : LifecycleService() {
         fun meeting(context: Context) { context.startService(intent(context, MEETING)) }
         fun dictate(context: Context) { context.startService(intent(context, DICTATE)) }
         fun remind(context: Context, text: String) { context.startService(intent(context, REMIND).putExtra(TEXT, text)) }
-        fun show(context: Context, picture: Uri) {
-            context.startService(intent(context, PICTURE).setData(picture).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        /** [about]: what is known of it already. */
+        fun show(context: Context, picture: Uri, about: String = "") {
+            context.startService(intent(context, PICTURE).putExtra(TEXT, about).setData(picture).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
         }
     }
 }
