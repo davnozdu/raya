@@ -254,6 +254,12 @@ class Settings(context: Context) {
     var talkOn by flag("talk_on", false)
     var followUpSeconds by number("follow_up", 8)
     var about by text("about", "")
+    /** The talk of a child with Father Frost, see [Holiday]. */
+    var holidayName by text("holiday_name", "")
+    var holidayAge by text("holiday_age", "")
+    var holidayLikes by text("holiday_likes", "")
+    var holidayReader by text("holiday_reader", "ANY")
+    var holidayTale by text("holiday_tale", "")
 
     private fun text(name: String, default: String) = Pref({ prefs.getString(name, null)?.ifBlank { null } ?: default }, { prefs.edit().putString(name, it).apply() })
     private fun flag(name: String, default: Boolean) = Pref({ prefs.getBoolean(name, default) }, { prefs.edit().putBoolean(name, it).apply() })

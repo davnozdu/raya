@@ -97,6 +97,11 @@ fun VoiceScreen(state: AssistantState, glasses: GlassesStatus, actions: Actions,
             Icon(Icons.Search, null, Modifier.size(20.dp), Palette.Accent)
             Text("Что передо мной", style = MaterialTheme.typography.labelLarge)
         }
+        Spacer(Modifier.height(10.dp))
+        Pill(actions.holiday) {
+            Icon(Icons.Heart, null, Modifier.size(20.dp), Palette.Accent)
+            Text("Дед Мороз для ребёнка", style = MaterialTheme.typography.labelLarge)
+        }
     }
 }
 

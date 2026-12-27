@@ -38,17 +38,20 @@ class Speaker(scope: CoroutineScope, models: SpeechModels) {
     private val sounds = Channel<Phrase>(2)
     /** The headset whose microphone is open; without one the voice goes the way of music, which sounds better. */
     @Volatile var headset: AudioDeviceInfo? = null
+    /** Where it sounds without a headset; null: where Android sends music. */
+    @Volatile var outlet: AudioDeviceInfo? = null
     private var trackFor: AudioDeviceInfo? = null
     private var opened: AudioTrack? = null
     /** Samples given to [opened] since it was built or emptied: its own position counts from there too. */
     private var written = 0
 
     private fun track(): AudioTrack {
-        val wanted = headset
+        val call = headset
+        val wanted = call ?: outlet
         opened?.let { if (trackFor?.id == wanted?.id) return it; it.release() }
         trackFor = wanted
         written = 0
-        return build(wanted).also { opened = it }
+        return build(call).also { if (call == null && wanted != null) it.preferredDevice = wanted; opened = it }
     }
 
     private fun build(headset: AudioDeviceInfo?) = AudioTrack.Builder()

@@ -12,8 +12,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** Hears one short answer with the quick model on the phone. The microphone is open for these few seconds only. */
 class Once(private val context: Context, private val settings: Settings) {
-    /** [hints]: words that are likely; [enough]: these words are the answer already, no need to wait for silence. Null when nothing was said. */
-    suspend fun hear(hints: String, onReady: () -> Unit, enough: (String) -> Boolean): String? {
+    /** [hints]: words that are likely; [enough]: these words are the answer already, no need to wait for silence. Null when nothing was said.
+     * [phone]: only its own microphone, even when a headset is connected. */
+    suspend fun hear(hints: String, onReady: () -> Unit, phone: Boolean = false, ms: Long = MS, enough: (String) -> Boolean): String? {
         val models = SpeechModels(context)
         try { withContext(Dispatchers.IO) { models.unpack() } } catch (e: IOException) { Log.w(TAG, "no model", e); return null } catch (e: IllegalStateException) { Log.w(TAG, "no model", e); return null }
         val route = AudioRoute(context) {}
@@ -21,12 +22,12 @@ class Once(private val context: Context, private val settings: Settings) {
         var last = ""
         var ear: Listener? = null
         try {
-            route.open(settings.glassesMic, settings.headphones)
+            if (!phone) route.open(settings.glassesMic, settings.headphones)
             // A headset takes up to a second to open its microphone.
             if (route.headset?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) withTimeoutOrNull(1500) { route.connected.await() }
             ear = Listener(models, route.headset, hints, precise = null, worth = { false }, choose = { first, _ -> first }, onSound = { _, _ -> }, onReady = onReady,
                 onLive = { last = it; if (enough(it)) answer.complete(it) }, onUtterance = { text, _ -> answer.complete(text) }, onError = { answer.complete(null) })
-            return withTimeoutOrNull(MS) { answer.await() } ?: last.ifEmpty { null }
+            return withTimeoutOrNull(ms) { answer.await() } ?: last.ifEmpty { null }
         } finally {
             ear?.stop(wait = false)
             route.close()

@@ -81,7 +81,8 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent(this, ViewfinderActivity::class.java))
             },
             ::register, { glassesPermission.launch(Permission.CAMERA) }, { AssistantService.meeting(this) }, { soundPermission.launch(Permission.MICROPHONE) }, { AssistantService.onAir(this) }, { AssistantService.dictate(this) },
-            { startActivity(Intent(this, ScoutActivity::class.java)) })
+            { startActivity(Intent(this, ScoutActivity::class.java)) },
+            { startActivity(Intent(this, HolidayActivity::class.java)) })
         if (savedInstanceState == null && isVoiceInvocationsIntent(intent)) called()
         setContent {
             AppTheme {
