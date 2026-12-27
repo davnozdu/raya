@@ -42,15 +42,23 @@ import kotlinx.coroutines.withTimeoutOrNull
 object TextReader {
     private const val TAG = "TextReader"
     private class Part(val name: String, val size: Long, val sha: String, val url: String)
+    /** Twice as quick as [finder] and nearly as good at telling where there is text at all. */
+    private val glancer = Part("glance.onnx", 1_780_590, "193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8",
+        "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx/resolve/2ba1506c0380b8f0b03dd142459aac66d4421f6c/inference.onnx")
     private val finder = Part("find.onnx", 9_880_512, "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e",
         "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/resolve/28fe5895c24fd108c19eb3e8479f4ab385fbfc62/inference.onnx")
     private val latin = Part("latin.onnx", 21_159_378, "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634",
         "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_rec_onnx/resolve/b8f84f0b80c529de40b4fbb3544b84fa7233a513/inference.onnx")
     private val cyrillic = Part("cyrillic.onnx", 12_520_635, "2a65cb1e61be839195045783d6d85413374232cbaa7c9713a0c163c0ebf76e53",
         "https://huggingface.co/metrika-labs/PP-OCRv6_small_rec_cyrillic_onnx/resolve/38d4ce346f2308f392bda631ace4046ad977fb67/inference.onnx")
-    private val parts = listOf(finder, latin, cyrillic)
+    private val parts = listOf(glancer, finder, latin, cyrillic)
 
-    private const val THREADS = 4
+    /** On the user's phone two were as quick as four or eight: the two quickest cores do the work. */
+    private const val THREADS = 2
+    /** The longer side of the picture for the first look and for the closer one: 1600 and 1920 find nearly as much as 1920 and 2624, in half the time. */
+    private const val GLANCE = 1600
+    private const val CLOSER = 1920
+    private const val LINES = 90
     private const val IDLE_MS = 180_000L
     private const val HIGH = 48
 
@@ -59,7 +67,7 @@ object TextReader {
     private var idle: Job? = null
 
     private class Reader(val session: OrtSession, val alphabet: List<String>)
-    private class Engine(val find: OrtSession, val readers: List<Reader>)
+    private class Engine(val glance: OrtSession, val find: OrtSession, val readers: List<Reader>)
     private var engine: Engine? = null
 
     private fun folder(context: Context) = File(context.noBackupFilesDir, "reading")
@@ -107,7 +115,7 @@ object TextReader {
     private fun rest() { idle?.cancel(); idle = own.launch { delay(IDLE_MS); shut() } }
 
     private fun shut() {
-        engine?.let { e -> e.find.close(); e.readers.forEach { it.session.close() } }
+        engine?.let { e -> e.glance.close(); e.find.close(); e.readers.forEach { it.session.close() } }
         engine = null
     }
 
@@ -119,7 +127,7 @@ object TextReader {
             val runtime = OrtEnvironment.getEnvironment()
             fun session(part: Part) = OrtSession.SessionOptions().use { it.setIntraOpNumThreads(THREADS); runtime.createSession(File(folder(context), part.name).path, it) }
             fun letters(name: String) = context.assets.open(name).bufferedReader().use { it.readText() }.split('\n').dropLast(1)
-            Engine(session(finder), listOf(Reader(session(cyrillic), letters("letters_cyrillic.txt")), Reader(session(latin), letters("letters_latin.txt"))))
+            Engine(session(glancer), session(finder), listOf(Reader(session(cyrillic), letters("letters_cyrillic.txt")), Reader(session(latin), letters("letters_latin.txt"))))
                 .also { engine = it; Log.i(TAG, "models loaded in ${SystemClock.elapsedRealtime() - began} ms") }
         } catch (e: OrtException) { Log.w(TAG, "models", e); null
         } catch (e: IOException) { Log.w(TAG, "letters", e); null
@@ -128,7 +136,7 @@ object TextReader {
 
     /** Where text is in a frame of the running camera; null when there is no reader. */
     suspend fun spots(context: Context, frame: Bitmap): List<Spot>? = own.async {
-        try { open(context)?.let { find(it, frame, Zone(0, 0, frame.width, frame.height), 960) } } catch (e: OrtException) { Log.w(TAG, "frame", e); null } finally { rest() }
+        try { open(context)?.let { find(it.glance, frame, Zone(0, 0, frame.width, frame.height), GLANCE) } } catch (e: OrtException) { Log.w(TAG, "frame", e); null } finally { rest() }
     }.await()
 
     /** The reading of one picture. It goes on aside, and what is read by now can be taken at any moment. */
@@ -175,12 +183,11 @@ object TextReader {
         val decoded = ms()
         if (!goesOn()) return
         fun all() = Zone(0, 0, page.width, page.height)
-        val glance = 1920
-        var spots = find(engine, page, all(), glance)
+        var spots = find(engine.glance, page, all(), GLANCE)
         if (Spots.sideways(spots) == true) {
             // The head or the phone was held aslant. Which way: that is seen from the letters of the longest line.
             page = turned(page, 90).also { page.recycle(); look.page = it }
-            spots = find(engine, page, all(), glance)
+            spots = find(engine.glance, page, all(), GLANCE)
             val longest = spots.filter { it.long > 1.8f * it.high }.maxByOrNull { it.long }
             if (longest != null && best(engine, page, longest, true).second > best(engine, page, longest, false).second) {
                 page = turned(page, 180).also { page.recycle(); look.page = it }
@@ -191,12 +198,11 @@ object TextReader {
         val zone = Spots.zone(spots, page.width, page.height)
         if (zone == null) { Log.i(TAG, "no text, ${ms()} ms"); look.reading = Reading(emptyList(), true, null); return }
         if (!goesOn()) return
-        val closer = 2624
-        val gain = min(1f, closer.toFloat() / max(zone.width, zone.height)) / min(1f, glance.toFloat() / max(page.width, page.height))
-        if (gain > 1.3f) find(engine, page, zone, closer).let { if (it.isNotEmpty()) spots = it }
+        val seen = ms()
+        find(engine.find, page, zone, CLOSER).let { if (it.isNotEmpty()) spots = it }
         val found = ms()
-        // The largest first: should the time run out, the name on the package is read, and not its small print.
-        val lines = spots.filter { it.long >= it.high * 0.8f && it.high >= 8 }.sortedByDescending { it.high }.take(90)
+        // The largest and longest first: should the time run out, what matters is read, and not the keys or the small print.
+        val lines = spots.filter { it.long >= it.high * 0.8f && it.high >= 8 }.sortedByDescending { it.high * it.long }.take(LINES)
         val done = mutableListOf<Read>()
         for ((i, line) in lines.withIndex()) {
             if (!goesOn()) break
@@ -205,7 +211,7 @@ object TextReader {
             look.reading = Reading(done.toList(), i == lines.size - 1, zone)
         }
         val r = look.reading
-        Log.i(TAG, "picture $decoded ms, found ${spots.size} after $found, read ${done.size} of ${lines.size} after ${ms()}, sure ${r?.certain?.size}, zone ${zone.width}x${zone.height} of ${page.width}x${page.height}${if (r?.small == true) ", too small" else ""}")
+        Log.i(TAG, "picture $decoded ms, glance after $seen, found ${spots.size} after $found, read ${done.size} of ${lines.size} after ${ms()}, sure ${r?.certain?.size}, zone ${zone.width}x${zone.height} of ${page.width}x${page.height}${if (r?.small == true) ", too small" else ""}")
     }
 
     /** The reader that was the surer one last time, and the other only when it doubts. */
@@ -270,14 +276,14 @@ object TextReader {
     private val seenSpread = floatArrayOf(0.229f, 0.224f, 0.225f)
     private val half = floatArrayOf(0.5f, 0.5f, 0.5f)
 
-    private fun find(engine: Engine, page: Bitmap, zone: Zone, side: Int): List<Spot> {
+    private fun find(finder: OrtSession, page: Bitmap, zone: Zone, side: Int): List<Spot> {
         val k = min(1f, side.toFloat() / max(zone.width, zone.height))
         fun fit(n: Int) = max(32, (n * k / 32).roundToInt() * 32)
         val w = fit(zone.width); val h = fit(zone.height)
         val small = smaller(page, zone, w, h)
         val asked = input(small, w, seenMean, seenSpread)
         small.recycle()
-        val map = asked.use { x -> engine.find.run(mapOf("x" to x)).use { floats(it) } }
+        val map = asked.use { x -> finder.run(mapOf("x" to x)).use { floats(it) } }
         val sx = zone.width.toFloat() / w; val sy = zone.height.toFloat() / h
         // Both scales differ by less than one step of the grid.
         return Spots.of(map, w, h).map { it.copy(x = it.x * sx + zone.left, y = it.y * sy + zone.top, long = it.long * sx, high = it.high * sy) }

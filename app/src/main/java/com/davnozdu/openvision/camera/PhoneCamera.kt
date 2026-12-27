@@ -82,30 +82,59 @@ class PhoneCamera(private val context: Context, private val owner: LifecycleOwne
     @Volatile private var wanted: CompletableDeferred<Bitmap>? = null
 
     private fun watch() = ImageAnalysis.Builder().setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888).setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-        .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(ResolutionStrategy(Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build()).build()
+        .setResolutionSelector(ResolutionSelector.Builder().setResolutionStrategy(ResolutionStrategy(Size(1920, 1440), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)).build()).build()
         .also { it.setAnalyzer(Dispatchers.Default.asExecutor()) { image -> image.use { i -> wanted?.let { w -> wanted = null; w.complete(i.toBitmap()) } } } }
 
     private suspend fun done(future: ListenableFuture<*>, millis: Long) = withTimeoutOrNull(millis) {
         suspendCancellableCoroutine<Unit> { c -> future.addListener({ if (c.isActive) c.resume(Unit) }, ContextCompat.getMainExecutor(context)) }
     }
 
-    /** Looks at the live picture, comes closer to the text in it and looks again whether it is sharp. Without text nothing is waited for. */
-    private suspend fun aim(use: ImageCapture) {
-        val find = finder ?: return
-        val eye = bound ?: return
+    private val aiming = Mutex()
+    private var aimedAt = 0L
+    @Volatile private var hurry = false
+
+    /** The question is still being asked: where the text is, is found meanwhile, and the camera is close when the picture is wanted. */
+    suspend fun aimAhead() {
+        if (finder == null || filming) return
+        val use = ensureOpen()
+        withContext(Dispatchers.Main) { aim(use, AHEAD_MS) }
+    }
+
+    /** Looks at the live picture, at once and without waiting for the focus, and comes closer to the text in it. Small letters are lost in a
+     * blurred frame: then the next one is looked at, for at most [millis]. */
+    private suspend fun aim(use: ImageCapture, millis: Long) = aiming.withLock {
+        val find = finder ?: return@withLock
+        val eye = bound ?: return@withLock
         val began = SystemClock.elapsedRealtime()
-        val frame = CompletableDeferred<Bitmap>().also { wanted = it }.let { withTimeoutOrNull(FRAME_MS) { it.await() } }
-        val spots = frame?.let { withTimeoutOrNull(FIND_MS) { find(it) } }
+        if (aimedAt != 0L && began - aimedAt < AIMED_MS) return@withLock
+        var frame: Bitmap? = null
+        var spots: List<Spot>? = null
+        var looks = 0
+        while (spots.isNullOrEmpty() && (looks == 0 || !hurry && SystemClock.elapsedRealtime() - began < millis)) {
+            if (looks > 0) withTimeoutOrNull(FOCUS_MS) { sight.first { it == Sight.SHARP } }
+            looks++
+            val next = CompletableDeferred<Bitmap>().also { wanted = it }
+            val image = withTimeoutOrNull(FRAME_MS) { next.await() } ?: continue
+            frame = image
+            spots = withTimeoutOrNull(FIND_MS) { find(image) }
+        }
         val looked = SystemClock.elapsedRealtime() - began
-        val zoom = if (frame == null || spots.isNullOrEmpty()) 1f
-            else Spots.closer(spots, frame.width, frame.height, use.resolutionInfo?.resolution?.height ?: 3072, eye.cameraInfo.zoomState.value?.maxZoomRatio ?: 1f)
-        if (zoom > 1f) {
+        val seen = frame
+        val lines = spots
+        // The camera was closed or opened anew meanwhile.
+        if (bound !== eye) return@withLock
+        // It may have come closer already, for the words before.
+        val now = eye.cameraInfo.zoomState.value?.zoomRatio ?: 1f
+        val zoom = if (seen == null || lines.isNullOrEmpty()) 1f
+            else now * Spots.closer(lines, seen.width, seen.height, use.resolutionInfo?.resolution?.height ?: 3072, (eye.cameraInfo.zoomState.value?.maxZoomRatio ?: 1f) / now)
+        if (zoom != now) {
             done(eye.cameraControl.setZoomRatio(zoom), ZOOM_MS)
             // Another lens may look now, and it has to focus anew.
             sight.value = Sight.BLURRED
             withTimeoutOrNull(FOCUS_MS) { sight.first { it == Sight.SHARP } }
         }
-        Log.i(TAG, "text: ${spots?.size ?: "not looked for"} lines after $looked ms, zoom $zoom, ready after ${SystemClock.elapsedRealtime() - began} ms, ${sight.value}")
+        if (!lines.isNullOrEmpty()) aimedAt = SystemClock.elapsedRealtime()
+        Log.i(TAG, "text: ${lines?.size ?: "not looked for"} lines after $looked ms and $looks looks at ${seen?.width}x${seen?.height}, zoom $zoom, ready after ${SystemClock.elapsedRealtime() - began} ms, ${sight.value}")
     }
 
     private enum class Sight { DARK, BLURRED, SHARP }
@@ -137,6 +166,7 @@ class PhoneCamera(private val context: Context, private val owner: LifecycleOwne
             val use = ImageCapture.Builder().setCaptureMode(if (fine) ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY else ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).setJpegQuality(97)
                 .also { Camera2Interop.Extender(it).setSessionCaptureCallback(frames) }.build()
             cameras.unbindAll()
+            aimedAt = 0
             sight.value = Sight.DARK
             watching = finder != null
             bound = if (watching) cameras.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, use, watch()) else cameras.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, use)
@@ -150,7 +180,7 @@ class PhoneCamera(private val context: Context, private val owner: LifecycleOwne
     override suspend fun capture(): Photo = shot(false)
     override suspend fun captureBest(quick: Boolean, fine: Boolean): Photo = shot(fine)
 
-    private suspend fun shot(fine: Boolean): Photo = withTimeoutOrNull((if (fine) 8000L else 4500L) + if (forText) FRAME_MS + FIND_MS + ZOOM_MS + FOCUS_MS else 0) { take(fine) }
+    private suspend fun shot(fine: Boolean): Photo = withTimeoutOrNull((if (fine) 8000L else 4500L) + if (forText) AIM_MS else 0) { take(fine) }
         ?: throw CameraException("Телефон не дал включить свою камеру. Разблокируйте его и попробуйте ещё раз")
 
     /** A video with the sound of the phone's own microphone, straight into the gallery. [onBreak]: it ended by itself. */
@@ -208,10 +238,12 @@ class PhoneCamera(private val context: Context, private val owner: LifecycleOwne
     private suspend fun take(fine: Boolean): Photo {
         if (filming) throw CameraException("Телефон сейчас пишет видео. Сначала остановите запись")
         val use = ensureOpen(fine)
+        val text = forText
+        forText = false
         // The picture before may have been taken closer.
-        bound?.let { if ((it.cameraInfo.zoomState.value?.zoomRatio ?: 1f) != 1f) withContext(Dispatchers.Main) { done(it.cameraControl.setZoomRatio(1f), ZOOM_MS) } }
+        if (!text) bound?.let { aimedAt = 0; if ((it.cameraInfo.zoomState.value?.zoomRatio ?: 1f) != 1f) withContext(Dispatchers.Main) { done(it.cameraControl.setZoomRatio(1f), ZOOM_MS) } }
         if (!fine) focused()
-        if (forText) { forText = false; withContext(Dispatchers.Main) { aim(use) } }
+        if (text) try { hurry = true; withContext(Dispatchers.Main) { aim(use, 0) } } finally { hurry = false; aimedAt = 0 }
         return suspendCancellableCoroutine { continuation ->
             use.takePicture(ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageCapturedCallback() {
                 override fun onCaptureStarted() = onShutter()
@@ -231,7 +263,7 @@ class PhoneCamera(private val context: Context, private val owner: LifecycleOwne
     override fun close() {
         // A photo with the glasses must not end a video with the phone.
         if (filming) return
-        provider?.unbindAll(); provider = null; capture = null; bound = null; wanted = null; forText = false; sight.value = Sight.DARK
+        provider?.unbindAll(); provider = null; capture = null; bound = null; wanted = null; forText = false; aimedAt = 0; sight.value = Sight.DARK
     }
 
     private companion object {
@@ -239,7 +271,11 @@ class PhoneCamera(private val context: Context, private val owner: LifecycleOwne
         const val START_MS = 1500L
         const val FOCUS_MS = 400L
         const val FRAME_MS = 400L
-        const val FIND_MS = 700L
+        const val FIND_MS = 900L
         const val ZOOM_MS = 400L
+        /** So long text is looked for while the question is still being asked, and so long what was found holds good: the hand moves. */
+        const val AHEAD_MS = 4000L
+        const val AIMED_MS = 4000L
+        const val AIM_MS = FRAME_MS + FIND_MS + ZOOM_MS + FOCUS_MS
     }
 }

@@ -123,19 +123,28 @@ object Spots {
             (spots.maxOf { it.right } + margin).toInt().coerceIn(1, width), (spots.maxOf { it.bottom } + margin).toInt().coerceIn(1, height))
     }
 
-    /** How much closer the phone's camera should come so that the letters are large enough and all the text stays in the picture. It comes
-     * closer only to the middle. [photo]: the height of the picture that will be taken; 1: it is good as it is. */
+    /** How much closer the phone's camera should come: until the letters are large enough, but the greater part of the text stays in the
+     * picture. What is at the edges, the keys under a screen or the next poster, may go. It comes closer only to the middle.
+     * [photo]: the height of the picture that will be taken; 1: it is good as it is. */
     fun closer(spots: List<Spot>, width: Int, height: Int, photo: Int, most: Float): Float {
         val lines = spots.filter { it.long >= 1.8f * it.high || it.high >= 1.8f * it.long }
         if (lines.isEmpty()) return 1f
         val high = lines.map { min(it.long, it.high) }.sorted()[lines.size / 2] / height * photo
-        val x = max(abs(lines.minOf { it.left } / width - 0.5f), abs(lines.maxOf { it.right } / width - 0.5f))
-        val y = max(abs(lines.minOf { it.top } / height - 0.5f), abs(lines.maxOf { it.bottom } / height - 0.5f))
-        val fits = 0.46f / max(max(x, y), 0.01f)
-        val wanted = min(min(LETTERS / max(high, 1f), fits), min(most, 5f))
-        return if (wanted < 1.2f) 1f else wanted
+        val all = lines.sumOf { (it.long * it.high).toDouble() }
+        var tenths = (min(most, 5f) * 10).toInt()
+        while (tenths >= 12) {
+            val zoom = tenths / 10f
+            val reach = 0.48f / zoom
+            if (high * zoom <= LETTERS && lines.sumOf { if (inside(it, width, height, reach)) (it.long * it.high).toDouble() else 0.0 } >= MOST * all) return zoom
+            tenths--
+        }
+        return 1f
     }
 
+    private fun inside(s: Spot, width: Int, height: Int, reach: Float) =
+        s.left / width >= 0.5f - reach && s.right / width <= 0.5f + reach && s.top / height >= 0.5f - reach && s.bottom / height <= 0.5f + reach
+
+    private const val MOST = 0.75
     /** A line this high is read without mistakes, as measured; more gains nothing. */
-    private const val LETTERS = 60f
+    private const val LETTERS = 66f
 }

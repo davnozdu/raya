@@ -53,9 +53,14 @@ class SightTest {
 
     @Test fun theCameraComesCloserOnlyAsFarAsItHelpsAndFits() {
         // Small and in the middle: until the letters are large enough.
-        assertEquals(3f, Spots.closer(listOf(line(500f, 500f, 100f, 5f)), 1000, 1000, 4000, 20f), 0.01f)
+        assertEquals(3.3f, Spots.closer(listOf(line(500f, 500f, 100f, 5f)), 1000, 1000, 4000, 20f), 0.01f)
         // At the edge it would go out of the picture.
         assertEquals(1f, Spots.closer(listOf(line(900f, 500f, 100f, 5f)), 1000, 1000, 4000, 20f), 0f)
+        // A screen in the middle, and some keys at the edges, which may go.
+        val screen = List(10) { line(450f, 350f + 12 * it, 300f, 8f) }
+        assertEquals(2f, Spots.closer(screen + line(30f, 700f, 30f, 10f) + line(960f, 700f, 40f, 10f), 1000, 1000, 4000, 20f), 0.01f)
+        // Two halves of a menu: both are needed.
+        assertEquals(1f, Spots.closer(List(5) { line(200f, 100f + 200 * it, 300f, 8f) } + List(5) { line(800f, 100f + 200 * it, 300f, 8f) }, 1000, 1000, 4000, 20f), 0f)
         // Large already.
         assertEquals(1f, Spots.closer(listOf(line(500f, 500f, 300f, 40f)), 1000, 1000, 4000, 20f), 0f)
         assertEquals(1f, Spots.closer(emptyList(), 1000, 1000, 4000, 20f), 0f)

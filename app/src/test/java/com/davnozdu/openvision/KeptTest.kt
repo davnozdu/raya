@@ -93,7 +93,7 @@ class KeptTest {
     }
 
     @Test fun theTextAloneIsEnoughOnlyForItsWords() {
-        for (p in listOf("Прочитай, что здесь написано", "Что здесь написано?", "Прочитай вывеску")) { assertTrue(p, LocalCommand.recites(p)); assertTrue(p, LocalCommand.onlyWords(p)) }
+        for (p in listOf("Прочитай, что здесь написано", "Что здесь написано?", "Прочитай вывеску", "Что на ноутбуке написано?", "Что написано на двери?")) { assertTrue(p, LocalCommand.recites(p)); assertTrue(p, LocalCommand.onlyWords(p)) }
         for (p in listOf("Переведи вывеску", "Прочитай меню и переведи")) { assertFalse(p, LocalCommand.recites(p)); assertTrue(p, LocalCommand.onlyWords(p)) }
         for (p in listOf("Сделай фото меню и посоветуй", "Прочитай меню и посоветуй блюдо", "Что это?", "Какого цвета надпись?")) { assertFalse(p, LocalCommand.recites(p)); assertFalse(p, LocalCommand.onlyWords(p)) }
         // «Что это» in a shop waits for no text.
