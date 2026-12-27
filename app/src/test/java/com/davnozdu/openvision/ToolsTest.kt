@@ -53,7 +53,7 @@ class ToolsTest {
 
     @Test fun callsOnlyAfterConsent() {
         assertEquals(4, JSONArray(Phone.LIST).length())
-        assertEquals(5, JSONArray(Device.LIST).length())
+        assertEquals(6, JSONArray(Device.LIST).length())
         for (t in listOf("Да", "Да, звони.", "Ага, давай")) assertEquals(t, true, Whom.agrees(t))
         for (t in listOf("Нет", "Не звони", "Да нет, не надо", "А какая завтра погода?", "Да, но другому")) assertEquals(t, false, Whom.agrees(t))
         assertEquals("+420123456789", Phone.number("+420 123-456-789"))

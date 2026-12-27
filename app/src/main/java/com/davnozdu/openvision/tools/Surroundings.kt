@@ -48,16 +48,19 @@ class Surroundings(private val context: Context, private val settings: Settings)
         val (lat, lon) = fixed ?: here()
         kept?.let { if (it.want == want && SystemClock.elapsedRealtime() - it.at < KEPT_MS && Around.metres(lat, lon, it.around.lat, it.around.lon) < 80) return it.around }
         val began = SystemClock.elapsedRealtime()
+        var whole = true
         val around = coroutineScope {
             val wikis = if (want != Want.SIGHTS) emptyList() else listOf("ru", land.wiki).filter { it.isNotEmpty() }.distinct().map { async { withTimeoutOrNull(WIKI_MS) { wiki(it, lat, lon) }.orEmpty() } }
             var found = map(want, lat, lon, want.near)
             if (found != null && found.size < FEW) found = map(want, lat, lon, want.far) ?: found
             val pages = wikis.awaitAll()
             if (found == null && pages.all { it.isEmpty() }) throw PlaceException("Карта сейчас не отвечает. Попробуйте ещё раз.")
+            whole = found != null
             Around.of(want, lat, lon, LocalDateTime.now(), found.orEmpty(), pages)
         }
         Log.i(TAG, "${want.name}: ${around.sites.size} places and ${around.pages.size} pages after ${SystemClock.elapsedRealtime() - began} ms")
-        if (around.sites.isNotEmpty()) kept = Kept(want, SystemClock.elapsedRealtime(), around)
+        // Without the map it is asked again the next time.
+        if (whole && around.sites.isNotEmpty()) kept = Kept(want, SystemClock.elapsedRealtime(), around)
         return around
     }
 
