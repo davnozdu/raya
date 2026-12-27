@@ -12,6 +12,7 @@ import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
 import com.davnozdu.openvision.Settings
+import com.davnozdu.openvision.text.Want
 import kotlinx.coroutines.async
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CoroutineScope
@@ -45,7 +46,7 @@ class Device(private val context: Context, private val settings: Settings) {
     private fun need(tool: String) = when (tool) {
         "read_calendar", "add_event" -> Access.CALENDAR
         "read_notifications" -> Access.NOTIFICATIONS
-        "where_am_i" -> Access.PLACE
+        "where_am_i", "places_nearby" -> Access.PLACE
         else -> null
     }
 
@@ -60,6 +61,7 @@ class Device(private val context: Context, private val settings: Settings) {
                 else if (it.isEmpty()) "Таких уведомлений нет" else FOREIGN + it.joinToString("\n\n")
             }
             "where_am_i" -> place(args.optBoolean("quick"))
+            "places_nearby" -> nearby(Want.named(args.optString("kind")))
             else -> context.getSystemService(BatteryManager::class.java).let { "Телефон заряжен на ${it.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)}%" + if (it.isCharging) ", заряжается" else "" }
         }
     }
@@ -123,6 +125,11 @@ class Device(private val context: Context, private val settings: Settings) {
         return "Записано в календарь «${calendar.second}» на ${time(start)}"
     }
 
+    private suspend fun nearby(want: Want): String = try {
+        val around = Surroundings(context, settings).look(want, Whereabouts.now(context, settings))
+        if (around.sites.isEmpty()) "На карте рядом ничего такого нет" else FOREIGN + "${want.title}, по карте OpenStreetMap, расстояние по прямой, открыто ли сейчас. Оценок и отзывов здесь нет.\n" + around.told(null, LocalDateTime.now())
+    } catch (e: IOException) { e.message ?: "Карта не отвечает" }
+
     /** Where the phone was some minutes ago is near enough for the weather, and known at once. */
     @SuppressLint("MissingPermission") // [run] has checked it
     private suspend fun place(quick: Boolean = false): String {
@@ -165,7 +172,8 @@ class Device(private val context: Context, private val settings: Settings) {
 {"type":"function","function":{"name":"read_calendar","description":"Посмотреть события в календаре пользователя.","parameters":{"type":"object","properties":{"from":{"type":"string","description":"Первый день, 2026-01-31. Пусто: сегодня"},"days":{"type":"integer","description":"Сколько дней смотреть, по умолчанию один"}}}}},
 {"type":"function","function":{"name":"add_event","description":"Записать событие в календарь, когда пользователь об этом просит.","parameters":{"type":"object","properties":{"title":{"type":"string"},"at":{"type":"string","description":"Местное время начала, 2026-01-31T18:00:00"},"minutes":{"type":"integer","description":"Длительность, по умолчанию 60"},"place":{"type":"string"}},"required":["title","at"]}}},
 {"type":"function","function":{"name":"read_notifications","description":"Прочитать уведомления, которые сейчас висят на телефоне: сообщения мессенджеров, почта, доставка.","parameters":{"type":"object","properties":{"from":{"type":"string","description":"Приложение или отправитель. Пусто: все"}}}}},
-{"type":"function","function":{"name":"where_am_i","description":"Узнать адрес и координаты, где сейчас пользователь. Нужно и для вопросов о том, что рядом.","parameters":{"type":"object","properties":{}}}},
+{"type":"function","function":{"name":"where_am_i","description":"Узнать адрес и координаты, где сейчас пользователь.","parameters":{"type":"object","properties":{}}}},
+{"type":"function","function":{"name":"places_nearby","description":"Узнать по карте, что есть рядом с пользователем: куда сходить и что посмотреть, где поесть, аптеки, магазины, банкоматы, туалеты, остановки. Даёт расстояние, сторону и открыто ли сейчас. Место определяется само.","parameters":{"type":"object","properties":{"kind":{"type":"string","enum":["sights","food","pharmacy","grocery","cash","toilet","stop"]}},"required":["kind"]}}},
 {"type":"function","function":{"name":"battery","description":"Узнать заряд телефона.","parameters":{"type":"object","properties":{}}}}
 ]"""
     }

@@ -15,6 +15,7 @@ import com.davnozdu.openvision.speech.SoundFocus
 import com.davnozdu.openvision.speech.Speaker
 import com.davnozdu.openvision.speech.SpeechModels
 import com.davnozdu.openvision.text.Appraisal
+import com.davnozdu.openvision.text.Around
 import com.davnozdu.openvision.text.Bargain
 import com.davnozdu.openvision.text.Land
 import com.davnozdu.openvision.text.Market
@@ -23,13 +24,19 @@ import com.davnozdu.openvision.text.Seen
 import com.davnozdu.openvision.text.SentenceSplitter
 import com.davnozdu.openvision.text.SpeechText
 import com.davnozdu.openvision.text.Judgement
+import com.davnozdu.openvision.text.Want
 import com.davnozdu.openvision.tools.Appraiser
-import com.davnozdu.openvision.tools.Device
+import com.davnozdu.openvision.tools.Heading
+import com.davnozdu.openvision.tools.PlaceException
 import com.davnozdu.openvision.tools.Prices
+import com.davnozdu.openvision.tools.Surroundings
 import com.davnozdu.openvision.tools.Whereabouts
 import com.davnozdu.openvision.tools.Zbozi
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlin.math.max
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -46,7 +53,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONException
-import org.json.JSONObject
 
 /** «Что передо мной»: tells what is in the frame of the phone's camera, each time by the orders of the place one is in, see [Mode]. In a shop the
  * phone sees by itself that it is another thing than before; only then one picture goes to the AI, and what was still being said or looked for
@@ -56,12 +62,18 @@ class Scout(private val context: Context, private val scope: CoroutineScope, pri
     data class View(val guess: String = "", val seen: Seen = Seen("", "", null), val market: Market? = null, val verdict: Judgement? = null,
         val busy: Boolean = false, val searching: Boolean = false, val trouble: String = "", val find: Appraisal? = null, val sides: Int = 0,
         /** A free answer, for all that is not about money. */
-        val story: String = "", val land: Land = Land.HOME)
+        val story: String = "",
+        /** Of all that is around, what she would do; the whole list is in [story]. */
+        val advice: String = "", val land: Land = Land.HOME)
     var mode = Mode.SHOP
         private set
     private var land = Whereabouts.now(context, settings)
-    /** Where the phone is: it may tell which museum this is. */
-    private var place: Deferred<String>? = null
+    /** What is around: on a walk that is the question itself, and it may tell which castle or museum this is. */
+    val surroundings = Surroundings(context, settings)
+    private val heading = Heading(context)
+    private var around: Deferred<Around?>? = null
+    /** The phone on the table knows nothing of a point that was given for trying. */
+    private val needle get() = if (surroundings.fixed == null) heading.magnetic else null
     val view = MutableStateFlow(View(land = land))
     /** The last thing in full size, for Google Lens. */
     var picture: ByteArray? = null
@@ -84,25 +96,54 @@ class Scout(private val context: Context, private val scope: CoroutineScope, pri
         fun at(now: Land) { land = now; view.update { it.copy(land = now) } }
         at(Whereabouts.now(context, settings))
         scope.launch { Whereabouts.byPlace(context, settings)?.let(::at) }
-        if (mode == Mode.MUSEUM) locate()
+        if (mode.thorough) heading.start()
     }
 
+    /** The screen is not seen any more. In a shop the last thing is over by then, elsewhere its answer is waited for. */
+    fun away() { shown = false; heading.stop(); if (mode == Mode.SHOP) hush() else quiet() }
+
     private fun locate() {
-        val device = Device(context, settings)
-        place = if (!device.allowed("where_am_i")) null else scope.async { try { device.run("where_am_i", JSONObject().put("quick", true)) } catch (e: IOException) { "" } }
+        around = scope.async { try { surroundings.look(Want.SIGHTS, land) } catch (e: IOException) { Log.i(TAG, "nothing around: ${e.message}"); null } }
+    }
+
+    /** «Куда сходить», «Где поесть»: the list is there as soon as the map answers, some words about it a little later. */
+    fun look(want: Want) {
+        hush()
+        val began = SystemClock.elapsedRealtime()
+        picture = null; sides = emptyList()
+        view.value = View(land = land, busy = true, searching = true)
+        asking = scope.launch {
+            try {
+                val found = surroundings.look(want, land)
+                val now = LocalDateTime.now()
+                if (found.sites.isEmpty()) { view.update { it.copy(busy = false, searching = false, trouble = "На карте рядом ничего такого нет.") }; return@launch }
+                val facing = heading.north(needle, found.lat, found.lon)
+                view.update { it.copy(story = found.shown(facing, now), busy = false) }
+                Log.i(TAG, "list after ${SystemClock.elapsedRealtime() - began} ms")
+                val text = StringBuilder()
+                if (settings.ready) settings.client(false).reply(listOf(LlmClient.message("system", Mode.advice(want, land, now.format(CLOCK))), LlmClient.message("user", found.told(facing, now, 25))), null) { piece ->
+                    withContext(Dispatchers.Main) { text.append(piece); view.update { it.copy(advice = text.toString()) } }
+                }
+                Log.i(TAG, "advice after ${SystemClock.elapsedRealtime() - began} ms")
+                view.update { it.copy(searching = false) }
+                say(text.toString())
+            } catch (e: IOException) { failed(if (e is LlmException || e is PlaceException) e.message.orEmpty() else "Нет связи с интернетом.", e) } catch (e: JSONException) { failed("ИИ прислал непонятный ответ.", e) }
+        }
     }
 
     /** Another kind of place: the last thing is forgotten. */
     fun turn(to: Mode) {
         hush()
         mode = to; before = null; sides = emptyList(); picture = null; view.value = View(land = land)
-        if (to == Mode.MUSEUM) locate()
+        heading.stop()
+        if (to.thorough && shown) heading.start()
+        if (to == Mode.WALK) look(Want.SIGHTS) else if (to == Mode.MUSEUM) locate()
     }
 
     /** What the assistant has to know of the thing when one goes on talking about it. */
     fun about(): String {
         val v = view.value
-        val known = listOf(v.find?.let { f -> "${f.what}. ${f.about} ${f.check} ${f.examples.joinToString("; ")}" }.orEmpty(), v.story, if (v.find == null && v.story.isEmpty()) v.seen.said else "",
+        val known = listOf(v.find?.let { f -> "${f.what}. ${f.about} ${f.check} ${f.examples.joinToString("; ")}" }.orEmpty(), v.advice, v.story, if (v.find == null && v.story.isEmpty()) v.seen.said else "",
             v.market?.let { m -> "${m.name}: обычно ${m.usual?.let(v.land.money::say) ?: "неизвестно"}, дешевле всего ${m.low?.let(v.land.money::say) ?: "неизвестно"} ${m.shop}" }.orEmpty(), v.verdict?.text.orEmpty())
         return "Пользователь показал это камерой телефона, место: ${mode.title}. ${v.land.told} Тебе уже известно:\n" + known.filter { it.isNotBlank() }.joinToString("\n").take(4_000)
     }
@@ -148,6 +189,9 @@ class Scout(private val context: Context, private val scope: CoroutineScope, pri
     fun show(thing: Bitmap, more: Boolean) {
         scope.launch {
             val began = SystemClock.elapsedRealtime()
+            // One walks on, and the camera turns away: both as they are at this moment.
+            val facing = needle
+            if (mode.thorough) locate()
             val side = withContext(Dispatchers.Default) { jpeg(thing, Int.MAX_VALUE, 92) }
             asking?.cancel()
             quiet()
@@ -155,16 +199,16 @@ class Scout(private val context: Context, private val scope: CoroutineScope, pri
             if (!more) picture = side
             if (!settings.ready) { view.value = View(land = land, trouble = "Укажите в настройках, какой ИИ отвечает."); return@launch }
             val known = view.value
-            view.value = if (more) known.copy(busy = true, searching = true, find = null, verdict = null, story = "", trouble = "", sides = sides.size) else View(land = land, busy = true, searching = true, sides = 1)
+            view.value = if (more) known.copy(busy = true, searching = true, find = null, verdict = null, story = "", advice = "", trouble = "", sides = sides.size) else View(land = land, busy = true, searching = true, sides = 1)
             asking = scope.launch {
                 if (!more) launch { Things.look(context, thing)?.let { g -> view.update { it.copy(guess = g.name) } } }
-                try { if (mode == Mode.FLEA) appraise(sides, more, began) else tell(mode, sides, more, began) } catch (e: IOException) { failed(if (e is LlmException) e.message.orEmpty() else "Нет связи с интернетом.", e) } catch (e: JSONException) { failed("ИИ прислал непонятный ответ.", e) }
+                try { if (mode == Mode.FLEA) appraise(sides, more, began) else tell(mode, sides, more, began, facing) } catch (e: IOException) { failed(if (e is LlmException) e.message.orEmpty() else "Нет связи с интернетом.", e) } catch (e: JSONException) { failed("ИИ прислал непонятный ответ.", e) }
             }
         }
     }
 
-    /** A free answer: at once from the quick AI, or in a museum after a thorough search, with a first word meanwhile. */
-    private suspend fun tell(mode: Mode, sides: List<ByteArray>, more: Boolean, began: Long) = coroutineScope {
+    /** A free answer: at once from the quick AI, or in a museum after a search, with a first word meanwhile. [facing]: where the camera looked. */
+    private suspend fun tell(mode: Mode, sides: List<ByteArray>, more: Boolean, began: Long, facing: Float?) = coroutineScope {
         fun ms() = SystemClock.elapsedRealtime() - began
         Log.i(TAG, "${mode.name}: ${sides.size} pictures, ${sides.sumOf { it.size } / 1024} KB, after ${ms()} ms")
         val text = StringBuilder()
@@ -180,22 +224,28 @@ class Scout(private val context: Context, private val scope: CoroutineScope, pri
         }
         val read = if (mode == Mode.MENU) read(sides) else ""
         if (read.isNotEmpty()) Log.i(TAG, "text read after ${ms()} ms")
+        val place = if (!mode.thorough) "" else around?.let { withTimeoutOrNull(PLACE_MS) { it.await() } }?.let { here ->
+            val ahead = heading.north(facing, here.lat, here.lon)
+            here.told(ahead, LocalDateTime.now()) + if (mode == Mode.WALK) surroundings.read(here, ahead).let { if (it.isEmpty()) "" else "\n\nИз Википедии об этих местах:\n$it" } else ""
+        }.orEmpty()
+        if (mode.thorough) Log.i(TAG, "${place.length} letters about the place after ${ms()} ms")
+        // Said while the rest still comes.
+        val flows = mode == Mode.TALK || mode == Mode.WALK
         val sentences = SentenceSplitter()
         suspend fun heard(piece: String) = withContext(Dispatchers.Main) {
             if (text.isEmpty()) Log.i(TAG, "answer begins after ${ms()} ms")
             text.append(piece)
             view.update { it.copy(story = text.toString()) }
-            // Said while the rest still comes; of a menu only the first line is.
-            if (mode == Mode.TALK) sentences.feed(piece).forEach(::say)
+            if (flows) sentences.feed(piece).forEach(::say)
         }
         val done = withTimeoutOrNull(APPRAISE_MS) {
-            if (mode == Mode.MUSEUM) appraiser.of(mode, land, place?.let { withTimeoutOrNull(PLACE_MS) { it.await() } }?.takeIf { "Координаты" in it }.orEmpty(), sides, { glance.await() }) { heard(it) }
+            if (mode.thorough) appraiser.of(mode, land, place, sides, { glance.await() }) { heard(it) }
             else settings.client(false).reply(listOf(LlmClient.message("system", mode.orders(land)), LlmClient.images(mode.question + read, sides)), null) { heard(it) }
         }
         if (text.isBlank()) throw LlmException(if (done == null) "Ответ затянулся. Попробуйте ещё раз." else "ИИ ничего не ответил.")
         Log.i(TAG, "told after ${ms()} ms, ${text.length} letters")
         view.update { it.copy(busy = false, searching = false) }
-        if (mode == Mode.TALK) sentences.finish().forEach(::say) else { if (mode == Mode.MUSEUM) speaker?.stop(); say(mode.aloud(text.toString())) }
+        if (flows) sentences.finish().forEach(::say) else { if (mode == Mode.MUSEUM) speaker?.stop(); say(mode.aloud(text.toString())) }
     }
 
     /** What the phone has read on the last picture: the AI need not guess at small letters. */
@@ -326,6 +376,7 @@ class Scout(private val context: Context, private val scope: CoroutineScope, pri
         val EARS = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADSET,
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_HEARING_AID)
         const val PAGE_MS = 6_000L
-        const val PLACE_MS = 1_500L
+        const val PLACE_MS = 6_000L
+        val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE, d MMMM, HH:mm", Locale.forLanguageTag("ru"))
     }
 }

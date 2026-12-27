@@ -7,8 +7,10 @@ import com.davnozdu.openvision.Settings
 import com.davnozdu.openvision.text.Facts
 import com.davnozdu.openvision.text.Learned
 import com.davnozdu.openvision.text.LocalCommand
+import com.davnozdu.openvision.text.ModelAnswer
 import com.davnozdu.openvision.text.Slots
 import com.davnozdu.openvision.text.Sums
+import com.davnozdu.openvision.text.Want
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -54,7 +56,7 @@ class Tools(private val context: Context, private val settings: Settings) {
         "open_app" -> args.optString("name").let { Actions.open(context, Slots.app(it) ?: it) } ?: "Такого приложения на телефоне нет"
         "find_notes" -> find(args.optString("query"))
         "find_contact", "call", "read_sms", "recent_calls" -> phone.run(name, args)
-        "read_calendar", "add_event", "read_notifications", "where_am_i", "battery" -> device.run(name, args)
+        "read_calendar", "add_event", "read_notifications", "where_am_i", "places_nearby", "battery" -> device.run(name, args)
         else -> "Нет такого инструмента"
     }
 
@@ -85,11 +87,12 @@ class Tools(private val context: Context, private val settings: Settings) {
                 val (title, tool, args) = when (kind) {
                     Facts.CALENDAR -> Triple("Календарь, дней от сегодня: ${Facts.days(question)}", "read_calendar", JSONObject().put("days", Facts.days(question)))
                     Facts.PLACE -> Triple("Где пользователь", "where_am_i", JSONObject().put("quick", true))
+                    Facts.AROUND -> Triple("Что рядом", "places_nearby", JSONObject().put("kind", (Want.of(ModelAnswer.plain(question)) ?: Want.SIGHTS).name.lowercase()))
                     Facts.NOTES -> Triple("Заметки", "find_notes", JSONObject().put("query", question))
                     Facts.REMINDERS -> Triple("Напоминания и таймеры", "list_reminders", JSONObject())
                     Facts.MESSAGES -> Triple("Уведомления", "read_notifications", JSONObject())
                 }
-                if (device.allowed(tool)) withTimeoutOrNull(FACTS_MS) { run(tool, args) }?.let { "$title:\n$it" } else null
+                if (device.allowed(tool)) withTimeoutOrNull(if (kind == Facts.AROUND) AROUND_MS else FACTS_MS) { run(tool, args) }?.let { "$title:\n$it" } else null
             }
         }.awaitAll().filterNotNull().joinToString("\n\n")
     }
@@ -148,6 +151,8 @@ class Tools(private val context: Context, private val settings: Settings) {
 
     companion object {
         private const val FACTS_MS = 1500L
+        /** The place, and then the map. */
+        private const val AROUND_MS = 6_000L
         private const val FIND = "Найди в интернете и коротко перечисли найденное по-русски. Не отвечай по памяти."
         private const val PLAN_MS = 12_000L
         /** What the phone does alone, for a phrase that it did not understand itself: then it learns this phrase. */

@@ -68,7 +68,13 @@ data class Land(val code: String, val name: String, val language: String, val mo
     /** For the orders of the AI. */
     val told get() = "Страна: $name. Язык там: $language. Цены называй в валюте: ${money.title}."
 
+    /** The Wikipedia that knows the small places here. */
+    val wiki get() = WIKIS[code] ?: "en"
+
     companion object {
+        private val WIKIS = mapOf("CZ" to "cs", "SK" to "sk", "DE" to "de", "AT" to "de", "CH" to "de", "PL" to "pl", "NL" to "nl", "BE" to "nl", "HU" to "hu", "UA" to "uk", "FR" to "fr", "IT" to "it", "ES" to "es",
+            "PT" to "pt", "RO" to "ro", "BG" to "bg", "HR" to "hr", "SI" to "sl", "GR" to "el", "TR" to "tr", "SE" to "sv", "DK" to "da", "NO" to "no", "FI" to "fi")
+
         private fun land(code: String, name: String, language: String, money: String, shops: String, used: String = "") =
             Land(code, name, language, Money.of(money), shops.split(' ').filter { it.isNotEmpty() }, used.split(' ').filter { it.isNotEmpty() })
 

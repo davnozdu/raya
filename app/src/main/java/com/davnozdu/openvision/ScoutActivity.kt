@@ -79,6 +79,7 @@ import com.davnozdu.openvision.sight.TextReader
 import com.davnozdu.openvision.sight.Things
 import com.davnozdu.openvision.text.Deal
 import com.davnozdu.openvision.text.Mode
+import com.davnozdu.openvision.text.Want
 import com.davnozdu.openvision.ui.AppTheme
 import com.davnozdu.openvision.ui.Palette
 import com.davnozdu.openvision.ui.linked
@@ -121,6 +122,9 @@ class ScoutActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         aloud = settings.scoutAloud && !intent.getBooleanExtra("quiet", false)
         mode = Mode.of(intent.getStringExtra("mode") ?: settings.scoutMode)
+        // For measuring from the computer: another place than the phone's own, and a picture from the app's own folder instead of the camera.
+        val at = intent.getStringExtra("at")?.split(',')?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 2 }
+        scout.surroundings.fixed = at?.let { it[0] to it[1] }
         scout.turn(mode)
         screen = PreviewView(this).apply { scaleType = PreviewView.ScaleType.FIT_CENTER }
         setContent { AppTheme { Screen() } }
@@ -128,18 +132,18 @@ class ScoutActivity : ComponentActivity() {
         // Over the mobile network only when the owner says so.
         if (lacking && !getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) fetch()
         scout.warm()
-        // For measuring from the computer: a picture from the app's own folder in place of the camera.
         val given = intent.getStringExtra("picture")
-        if (given != null) lifecycleScope.launch {
-            // Nobody's own picture: what was found may stand in the log.
-            launch { scout.view.collect { v -> if (!v.busy && !v.searching && (v.seen.said.isNotEmpty() || v.story.isNotEmpty())) "$v".chunked(1000).forEach { Log.i("ScoutGiven", it) } } }
-            withContext(Dispatchers.IO) { BitmapFactory.decodeFile(File(getExternalFilesDir(null), File(given).name).path) }?.let { if (mode == Mode.SHOP) scout.offer(it, true) else scout.show(it, false) }
+        if (given != null || at != null) lifecycleScope.launch {
+            // Nobody's own picture or place: what was found may stand in the log.
+            launch { scout.view.collect { v -> if (!v.busy && !v.searching && (v.seen.said.isNotEmpty() || v.story.isNotEmpty() || v.trouble.isNotEmpty())) "$v".chunked(1000).forEach { Log.i("ScoutGiven", it) } } }
+            intent.getStringExtra("look")?.let { scout.look(Want.named(it)) }
+            if (given != null) withContext(Dispatchers.IO) { BitmapFactory.decodeFile(File(getExternalFilesDir(null), File(given).name).path) }?.let { if (mode == Mode.SHOP) scout.offer(it, true) else scout.show(it, false) }
         } else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) open() else permission.launch(Manifest.permission.CAMERA)
     }
 
     override fun onStart() { super.onStart(); scout.here() }
     /** Outside a shop the answer is still looked for: it will be there when the screen is seen again. */
-    override fun onStop() { scout.shown = false; if (mode == Mode.SHOP) scout.hush() else scout.quiet(); super.onStop() }
+    override fun onStop() { scout.away(); super.onStop() }
     override fun onDestroy() { scout.close(); super.onDestroy() }
 
     private fun fetch() {
@@ -206,7 +210,7 @@ class ScoutActivity : ComponentActivity() {
     private fun touched(wish: Wish = Wish.LOOK) {
         wished = wish
         val mine = preview
-        if (intent.getStringExtra("picture") == null && (mine == null || cameras?.isBound(mine) != true)) open()
+        if (!intent.hasExtra("picture") && !intent.hasExtra("at") && (mine == null || cameras?.isBound(mine) != true)) open()
     }
 
     /** Google's own search by a picture shows the offers of shops, and similar things where there is no maker. */
@@ -240,15 +244,18 @@ class ScoutActivity : ComponentActivity() {
     private fun Screen() {
         val v by scout.view.collectAsStateWithLifecycle()
         Column(Modifier.fillMaxSize().background(Palette.Back).systemBarsPadding()) {
-            Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Посмотреть ещё раз", role = Role.Button) { if (mode == Mode.SHOP || !v.searching) touched() }, Alignment.Center) {
+            Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Посмотреть ещё раз", role = Role.Button) { if (mode == Mode.SHOP || !v.searching || v.sides == 0) touched() }, Alignment.Center) {
                 AndroidView({ screen }, Modifier.fillMaxSize())
                 Box(Modifier.fillMaxWidth(Steady.WIDE).aspectRatio(1 / Steady.TALL).border(2.dp, if (v.busy || v.searching) Palette.Bright else Color.White.copy(alpha = .6f), RoundedCornerShape(24.dp)))
                 if (v.guess.isNotEmpty()) Text(v.guess, Modifier.align(Alignment.TopCenter).padding(12.dp).clip(CircleShape).background(Palette.Back.copy(alpha = .7f)).padding(horizontal = 14.dp, vertical = 6.dp), Palette.Heading)
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp), Arrangement.spacedBy(8.dp)) {
                 val said = v.find?.what.orEmpty().ifEmpty { if (v.story.isEmpty()) v.seen.said else "" }
+                if (v.advice.isNotEmpty()) Text(linked(v.advice), color = Palette.Heading, style = MaterialTheme.typography.titleMedium)
                 if (v.story.isNotEmpty()) Text(linked(v.story), color = Color.White, style = MaterialTheme.typography.bodyLarge)
                 else Text(said.ifEmpty { if (v.busy) "Смотрю…" else mode.hint }, color = if (said.isEmpty()) Palette.Muted else Color.White, style = MaterialTheme.typography.titleMedium)
+                // The map asks to be named.
+                if (mode == Mode.WALK && v.story.isNotEmpty() && v.sides == 0) Text("Карта: © участники OpenStreetMap, описания: Википедия. Коснитесь названия, чтобы проложить путь.", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
                 // Which shops and what money are meant depends on the country.
                 if (said.isEmpty() && !v.busy && (mode == Mode.SHOP || mode == Mode.FLEA)) Text("${v.land.name}, ${v.land.money.title}", color = Palette.Muted)
                 v.verdict?.let {
@@ -274,6 +281,7 @@ class ScoutActivity : ComponentActivity() {
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(8.dp)) {
                 if (mode.go.isNotEmpty()) Key(mode.go) { touched() }
+                if (mode == Mode.WALK) for (w in Want.entries.sortedBy { it != Want.SIGHTS }) Key(w.title) { scout.look(w) }
                 if (mode.side.isNotEmpty() && v.sides > 0) Key(mode.side) { touched(Wish.SIDE) }
                 if (v.sides > 0 || v.seen.said.isNotEmpty()) { Key("Спросить") { ask() }; Key("Объектив") { lens() } }
                 else if (lacking && percent < 0) Key("Скачать модели, 115 МБ") { fetch() }

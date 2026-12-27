@@ -94,6 +94,8 @@ class ScoutTest {
         assertEquals(Deal.UNKNOWN, judge(69000).deal)
         assertEquals("Обычно 6790 крон, дешевле всего 5455 крон: Obchod.", judge(null).text)
         assertTrue(judge(null, m.copy(offers = 1)).text.startsWith("Данных мало"))
+        assertTrue("за 5455 крон: Originalky.cz." in judge(690000, m.copy(shop = "Originalky.cz s.r.o.")).text)
+        assertTrue(": Alza.cz." in judge(690000, m.copy(shop = "Alza.cz a.s.")).text)
         // In euros the cents decide.
         assertEquals("Дороже обычного на 50 центов.", Bargain.judge(249, Market("Kaffee", 199, 199, "", "", ""), euros).text.substringBefore(" Дешевле"))
     }

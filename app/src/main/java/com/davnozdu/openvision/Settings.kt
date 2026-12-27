@@ -99,8 +99,8 @@ class Settings(context: Context) {
     /** A quick search of ChatGPT's plan among [sites] only. */
     fun seeker(sites: List<String>): Model? = if (planThere)
         PlanClient(ChatGptPlan(this), model("chatgpt").let { if (Responses.light(it)) it else "" }, "none", sites = sites) else null
-    /** ChatGPT's clever model with a search of its own, for what may take its time; null without the plan. */
-    fun expert(): Model? = if (planThere) client("chatgpt", true) else null
+    /** ChatGPT's clever model with a search of its own; null without the plan. With more thinking it went on looking for nearly three minutes. */
+    fun expert(): Model? = if (planThere) PlanClient(ChatGptPlan(this), model("chatgpt").let { if (Responses.light(it)) "" else it }, if (thinking == "high") "medium" else "low", true) else null
     var searchKey: String
         get() = pasted(secret("search_key"))
         set(v) = keep("search_key", v)

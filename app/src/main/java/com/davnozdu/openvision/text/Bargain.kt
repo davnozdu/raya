@@ -16,11 +16,13 @@ object Bargain {
     /** Cheaper by less than this is not worth the way. */
     private const val WORTH = 0.93f
 
+    private val company = Regex("[,\\s]+(?:(?:spol\\.\\s*)?s\\.?\\s?r\\.?\\s?o\\.?|a\\.\\s?s\\.?|gmbh|ltd\\.?|b\\.?v\\.?)$", RegexOption.IGNORE_CASE)
+
     fun judge(tag: Int?, m: Market, money: Money): Judgement {
         val usual = m.usual ?: m.low ?: return Judgement(Deal.UNKNOWN, "Цен в магазинах не нашлось.")
         val low = m.low?.takeIf { it <= usual }
         val few = if (m.offers in 1..2) "Данных мало. " else ""
-        val shop = m.shop.ifEmpty { m.from }
+        val shop = company.replace(m.shop, "").ifEmpty { m.from }
         if (tag == null) return Judgement(Deal.UNKNOWN, few + "Обычно ${money.say(usual)}" + if (low != null && low < usual * WORTH) ", дешевле всего ${money.say(low)}: $shop." else ".")
         val cheaper = if (low != null && low < tag * WORTH) " Дешевле есть за ${money.say(low)}: $shop." else ""
         return when {

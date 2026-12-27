@@ -310,7 +310,7 @@ class TextTest {
     @Test fun onlyWhatIsAskedAboutIsSentAlong() {
         assertEquals(listOf(Facts.CALENDAR), Facts.of("Когда у меня встреча с Андреем?"))
         assertEquals(listOf(Facts.PLACE), Facts.of("Какая завтра погода?"))
-        assertEquals(listOf(Facts.PLACE), Facts.of("Где ближайшая аптека?"))
+        assertEquals(listOf(Facts.AROUND), Facts.of("Где ближайшая аптека?"))
         assertEquals(listOf(Facts.NOTES), Facts.of("О чём мои заметки за неделю?"))
         assertEquals(listOf(Facts.MESSAGES), Facts.of("Кто мне написал?"))
         for (t in listOf("Какая погода в Токио?", "Кто написал Войну и мир".replace("написал", "сочинил"), "Расскажи анекдот", "Сколько лет Пушкину?", "Планета Марс большая?")) assertEquals(t, emptyList<Facts>(), Facts.of(t))
