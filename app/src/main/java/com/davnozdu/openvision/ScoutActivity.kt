@@ -128,6 +128,8 @@ class ScoutActivity : ComponentActivity() {
         // For measuring from the computer: a picture from the app's own folder in place of the camera.
         val given = intent.getStringExtra("picture")
         if (given != null) lifecycleScope.launch {
+            // Nobody's own picture: what was found may stand in the log.
+            launch { scout.view.collect { v -> if (!v.busy && !v.searching && v.seen.said.isNotEmpty()) "$v".chunked(1000).forEach { Log.i("ScoutGiven", it) } } }
             withContext(Dispatchers.IO) { BitmapFactory.decodeFile(File(getExternalFilesDir(null), File(given).name).path) }?.let { if (old) scout.show(it, false) else scout.offer(it, true) }
         } else if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) open() else permission.launch(Manifest.permission.CAMERA)
     }
