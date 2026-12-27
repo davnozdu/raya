@@ -15,7 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 /** The microphone of the glasses is an ordinary Bluetooth headset microphone (HFP); it has to be asked for. */
 class AudioRoute(private val context: Context, private val hungUp: () -> Unit) {
     private val audio = context.getSystemService(AudioManager::class.java)
-    var headset: AudioDeviceInfo? = null
+    @Volatile var headset: AudioDeviceInfo? = null
         private set
     /** The headset takes up to a second to open its microphone: what is said or played before that is lost. */
     var connected = CompletableDeferred<Unit>()
@@ -26,10 +26,15 @@ class AudioRoute(private val context: Context, private val hungUp: () -> Unit) {
         private var up = false
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.getIntExtra(BluetoothProfile.EXTRA_STATE, 0)) {
-                BluetoothHeadset.STATE_AUDIO_CONNECTED -> { up = true; connected.complete(Unit) }
+                BluetoothHeadset.STATE_AUDIO_CONNECTED -> { up = true; Pace.opening("channel open"); connected.complete(Unit) }
                 BluetoothHeadset.STATE_AUDIO_DISCONNECTED -> if (up) { up = false; hungUp() }
             }
         }
+    }
+
+    /** Android tells of the new route by itself, and earlier than the broadcast comes through: whichever is first. */
+    private val routed = AudioManager.OnCommunicationDeviceChangedListener { now ->
+        if (now != null && now.id == headset?.id) { Pace.opening("route changed"); connected.complete(Unit) }
     }
 
     /** Returns the name of the headset now in use, or null for the phone's microphone. */
@@ -43,9 +48,11 @@ class AudioRoute(private val context: Context, private val hungUp: () -> Unit) {
         // The glasses first, then the chosen headphones, then whatever there is.
         val chosen = if (glassesMic) headsets.firstOrNull { Headphones.glasses(it.productName) } ?: mine ?: headsets.firstOrNull() ?: return null
             else mine?.takeIf { headsets.none { h -> Headphones.glasses(h.productName) } } ?: return null
+        Pace.opening("channel asked for")
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
         if (!audio.setCommunicationDevice(chosen)) { audio.mode = AudioManager.MODE_NORMAL; return null }
         headset = chosen
+        audio.addOnCommunicationDeviceChangedListener(Runnable::run, routed)
         if (chosen.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
             ContextCompat.registerReceiver(context, calls, IntentFilter(BluetoothHeadset.ACTION_AUDIO_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED)
         return chosen.productName.toString()
@@ -54,6 +61,7 @@ class AudioRoute(private val context: Context, private val hungUp: () -> Unit) {
     fun close() {
         val old = headset ?: return
         if (old.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) context.unregisterReceiver(calls)
+        audio.removeOnCommunicationDeviceChangedListener(routed)
         audio.clearCommunicationDevice()
         audio.mode = AudioManager.MODE_NORMAL
         headset = null

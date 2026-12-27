@@ -203,7 +203,7 @@ class Assistant(
     }
 
     /** The microphone has just opened after a tap: from now on words are heard. */
-    fun onMicrophone() { if (asked) { asked = false; unheard = true; peak = 0; speaker.chime(); keepListening() } }
+    fun onMicrophone() { if (asked) { asked = false; unheard = true; peak = 0; Pace.opening("tone asked for"); speaker.chime(); keepListening() } }
 
     fun onLive(text: String) {
         state.update { it.copy(live = text) }
@@ -341,6 +341,7 @@ class Assistant(
         if (state.value.microphone.isNotEmpty()) { speaker.chime(); keepListening(); return }
         // The tone comes once the microphone really hears, see [onMicrophone]; it closes again if it never does.
         asked = true
+        Pace.called()
         keepListening()
     }
 
@@ -629,6 +630,8 @@ class Assistant(
     /** The glasses' microphone must be free before the call takes it. */
     private fun dial(number: String) {
         scope.launch {
+            // Before the sound is given back: a video must not run on during the call or after it.
+            Player.hold(context)
             finish()
             microphone(false)
             state.update { it.copy(stage = Stage.WAITING, live = "") }

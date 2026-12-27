@@ -24,6 +24,7 @@ import com.davnozdu.openvision.camera.PhoneCamera
 import com.davnozdu.openvision.camera.Photo
 import com.davnozdu.openvision.speech.AudioRoute
 import com.davnozdu.openvision.speech.Listener
+import com.davnozdu.openvision.speech.Pace
 import com.davnozdu.openvision.speech.SoundFocus
 import com.davnozdu.openvision.speech.Speaker
 import com.davnozdu.openvision.speech.Precise
@@ -33,6 +34,7 @@ import com.davnozdu.openvision.text.Hints
 import com.davnozdu.openvision.text.Misheard
 import com.davnozdu.openvision.text.SecondEar
 import com.davnozdu.openvision.text.WakePhrase
+import com.davnozdu.openvision.tools.Player
 import com.davnozdu.openvision.ui.TalkPanel
 import android.os.Handler
 import android.os.Looper
@@ -69,7 +71,10 @@ class AssistantService : LifecycleService() {
     /** When the microphone last failed. */
     private var failedAt = 0L
     /** It rings: the headset and its microphone belong to the call. */
-    private val ringing = AudioManager.OnModeChangedListener { if (it == AudioManager.MODE_RINGTONE || it == AudioManager.MODE_IN_CALL) assistant?.phoneRings() }
+    private val ringing = AudioManager.OnModeChangedListener {
+        if (it == AudioManager.MODE_IN_CALL) Player.callBegan() else if (it == AudioManager.MODE_NORMAL) Player.callEnded(this)
+        if (it == AudioManager.MODE_RINGTONE || it == AudioManager.MODE_IN_CALL) assistant?.phoneRings()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
@@ -173,6 +178,7 @@ class AssistantService : LifecycleService() {
         val audio = AudioRoute(this, ::hungUp).also { route = it }
         val headset = audio.open(settings.glassesMic, settings.headphones)
         speaker?.headset = audio.headset
+        if (audio.headset != null) speaker?.prepare()
         val wake = WakePhrase(settings.wakePhrases)
         fun main(action: suspend () -> Unit) { lifecycleScope.launch { action() } }
         listener = Listener(models, audio.headset, Hints.of(settings.wakePhrases),
@@ -182,7 +188,7 @@ class AssistantService : LifecycleService() {
             worth = { text -> Assistant.state.value.let { it.dictating == 0L && (it.stage == Stage.LISTENING || it.stage != Stage.THINKING && it.stage != Stage.SPEAKING && (it.meeting || wake.strip(Misheard.mend(text)) != null)) } && !SecondEar.needless(text) },
             choose = { first, second -> SecondEar.choose(first, second, wake) },
             onSound = { pcm, n -> brain.onSound(pcm, n) },
-            onReady = { main {
+            onReady = { Pace.opening("recording"); main {
                 if (audio.headset?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) withTimeoutOrNull(1500) { audio.connected.await() }
                 if (wanted) {
                     val name = headset ?: if (settings.glassesMic) "Телефон (очки не найдены)" else "Телефон"

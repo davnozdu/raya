@@ -24,6 +24,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import com.davnozdu.openvision.tools.NotificationReader
+import com.davnozdu.openvision.tools.Player
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Proxy
 
@@ -135,6 +136,12 @@ class GestureService : LifecycleService() {
             onceAt = now; oncePlayed = false
             taken = event.keyCode
             if (event.repeatCount == 0) AssistantService.tap(this)
+            return true
+        }
+        if (event.repeatCount == 0) Player.touched()
+        if (event.keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE && event.repeatCount == 0 && !audio.isMusicActive && Player.goOn(this)) {
+            onceAt = now; oncePlayed = true
+            taken = event.keyCode
             return true
         }
         if (once) { onceAt = now; oncePlayed = event.keyCode == KeyEvent.KEYCODE_MEDIA_PLAY }

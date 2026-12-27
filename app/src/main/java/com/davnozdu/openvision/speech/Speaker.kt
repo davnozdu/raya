@@ -91,9 +91,12 @@ class Speaker(scope: CoroutineScope, models: SpeechModels) {
 
     private suspend fun play(sound: Phrase) {
         val pcm = sound.pcm!!
+        if (pcm === READY) { track(); Pace.opening("path for the tone"); return }
         if (pcm.isEmpty() || sound.generation != generation.get()) return
         var track = track()
+        Pace.opening("tone begins")
         track.play()
+        Pace.opening("tone sounds")
         Pace.step("first sound")
         var at = 0
         var again = true
@@ -127,6 +130,9 @@ class Speaker(scope: CoroutineScope, models: SpeechModels) {
     /** Short rising tones: «слушаю». */
     fun chime() = enqueue(Phrase(generation.get(), null, CHIME))
 
+    /** The path to the headset is made while its microphone opens, so that the tone need not wait for it. */
+    fun prepare() = enqueue(Phrase(generation.get(), null, READY))
+
     /** One short low tone: «сделано». */
     fun done() = enqueue(Phrase(generation.get(), null, DONE))
 
@@ -150,6 +156,7 @@ class Speaker(scope: CoroutineScope, models: SpeechModels) {
     private companion object {
         const val TAG = "Speaker"
         const val STEP = NativeTts.RATE / 20
+        val READY = ShortArray(0)
         val CHIME = ShortArray(NativeTts.RATE * 22 / 100) { i ->
             val half = NativeTts.RATE * 11 / 100
             val t = i % half
