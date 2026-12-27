@@ -384,7 +384,8 @@ class Scout(private val context: Context, private val scope: CoroutineScope, pri
         Log.i(TAG, "prices after ${ms()} ms: ${market?.from ?: "none"}, a tag: ${tag != null}")
         val verdict = if (market != null) Bargain.judge(tag, market, land.money) else null
         view.update { it.copy(seen = it.seen.copy(tag = tag), market = market, verdict = verdict, searching = false,
-            trouble = if (market != null) "" else if (named == null) "Точной марки и модели не видно. Покажите надпись ближе или откройте Google Объектив." else "Цен в магазинах не нашлось. Попробуйте Google Объектив.") }
+            // Something at home that was taken for goods: no price is missed there.
+            trouble = if (market != null || auto && tag == null) "" else if (named == null) "Точной марки и модели не видно. Покажите надпись ближе или откройте Google Объектив." else "Цен в магазинах не нашлось. Попробуйте Google Объектив.") }
         verdict?.let { say(it.text) }
         coroutineContext.cancelChildren()
         sort

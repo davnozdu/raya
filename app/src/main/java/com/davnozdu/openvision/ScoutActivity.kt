@@ -291,7 +291,7 @@ class ScoutActivity : ComponentActivity() {
     /** Where one is, when it is not to be guessed, and what is set once. */
     @Composable
     private fun Places(v: Scout.View) {
-        Text("Где вы? Можно не выбирать: в режиме «Авто» место определится само. Выбор действует полчаса.", color = Palette.Muted)
+        Text("«Авто» определяет место само. Выбор держится полчаса.", color = Palette.Muted)
         Keys { for (m in listOf(Mode.AUTO) + PLACES) Key(m.title, m == v.place) { sheet = Sheet.NONE; Situation.name(m) } }
         Keys {
             Key("Говорить вслух", aloud) { aloud = !aloud; settings.scoutAloud = aloud; if (!aloud) scout.quiet() }
