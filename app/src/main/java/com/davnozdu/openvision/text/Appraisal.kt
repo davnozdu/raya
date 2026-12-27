@@ -1,0 +1,48 @@
+package com.davnozdu.openvision.text
+
+/** What a used or old thing is and for how much such ones change hands. [examples]: sales and offers that were found, each with its link. */
+data class Appraisal(val what: String, val low: Int?, val high: Int?, val sure: String, val check: String, val about: String, val examples: List<String>) {
+    /** Examples of what was really paid, not of what somebody asks. */
+    val sold get() = examples.count { SOLD.containsMatchIn(it) && LINK.containsMatchIn(it) }
+
+    /** [tag]: what the seller wants, when that can be seen. */
+    fun verdict(tag: Int?): Verdict {
+        if (low == null || high == null) return Verdict(Deal.UNKNOWN, "За сколько такие продают, найти не удалось.")
+        val usual = if (low == high) "около ${Bargain.crowns(low)}" else "от $low до $high ${if (high % 10 == 1 && high % 100 != 11) "кроны" else "крон"}"
+        val basis = if (sold == 0) " Проданных таких не нашлось, это прикидка." else ""
+        return when {
+            tag == null -> Verdict(Deal.UNKNOWN, "Такие стоят $usual.$basis")
+            tag > high * 1.1f -> Verdict(Deal.DEAR, "Просят дорого: такие стоят $usual.$basis")
+            tag < low -> Verdict(Deal.GOOD, "Просят меньше обычного: такие стоят $usual.$basis")
+            else -> Verdict(Deal.USUAL, "Просят обычную цену: такие стоят $usual.$basis")
+        }
+    }
+
+    /** For the ears; the rest is on the screen. */
+    fun aloud(tag: Int?) = listOf(if (sure.startsWith("низк", ignoreCase = true)) "Узнала неуверенно" else "", what, verdict(tag).text, check)
+        .map { it.trim().trimEnd('.') }.filter { it.isNotEmpty() }.joinToString(". ", postfix = ".")
+
+    companion object {
+        private val SOLD = Regex("(?<!не )продан", RegexOption.IGNORE_CASE)
+        private val LINK = Regex("https?://\\S+")
+        private val label = Regex("^[*#\\s-]*(ЧТО|ЦЕНА|УВЕРЕННОСТЬ|ВАЖНО|О ВЕЩИ|ПРИМЕР)[*\\s\\d]*:[*\\s]*(.*)$", RegexOption.IGNORE_CASE)
+        private val amount = Regex("\\d{1,3}(?:[ \\u00a0\\u202f.]\\d{3})+(?!\\d)|\\d+")
+
+        /** Null while there is nothing yet to show. */
+        fun of(answer: String): Appraisal? {
+            val said = mutableMapOf<String, String>()
+            val examples = mutableListOf<String>()
+            var at = ""
+            for (line in answer.lines().map { it.trim() }) {
+                val m = label.find(line)
+                if (m != null) at = m.groupValues[1].uppercase()
+                val text = (m?.groupValues?.get(2) ?: line).trim()
+                if (text.isEmpty() || at.isEmpty() || text == "-") continue
+                if (at == "ПРИМЕР") examples += text.trimStart('-', '•', '*', ' ') else said[at] = listOfNotNull(said[at], text).joinToString(" ")
+            }
+            if (said.isEmpty()) return null
+            val range = amount.findAll(said["ЦЕНА"].orEmpty()).mapNotNull { it.value.filter(Char::isDigit).toIntOrNull() }.filter { it > 0 }.take(2).toList()
+            return Appraisal(said["ЧТО"].orEmpty(), range.minOrNull(), range.maxOrNull(), said["УВЕРЕННОСТЬ"].orEmpty(), said["ВАЖНО"].orEmpty(), said["О ВЕЩИ"].orEmpty(), examples)
+        }
+    }
+}

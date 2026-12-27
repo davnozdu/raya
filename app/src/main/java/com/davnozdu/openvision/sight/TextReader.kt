@@ -15,11 +15,8 @@ import com.davnozdu.openvision.camera.Photo
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import java.security.MessageDigest
 import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.min
@@ -31,7 +28,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -41,7 +37,6 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Europe, the other the Cyrillic ones. Why these and why nothing is enlarged by a network: docs/superpowers/specs/2026-12-27-text-in-pictures-design.md */
 object TextReader {
     private const val TAG = "TextReader"
-    private class Part(val name: String, val size: Long, val sha: String, val url: String)
     /** Twice as quick as [finder] and nearly as good at telling where there is text at all. */
     private val glancer = Part("glance.onnx", 1_780_590, "193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8",
         "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx/resolve/2ba1506c0380b8f0b03dd142459aac66d4421f6c/inference.onnx")
@@ -71,39 +66,10 @@ object TextReader {
     private var engine: Engine? = null
 
     private fun folder(context: Context) = File(context.noBackupFilesDir, "reading")
-    fun ready(context: Context) = parts.all { File(folder(context), it.name).length() == it.size }
+    fun ready(context: Context) = folder(context).let { dir -> parts.all { it.here(dir) } }
 
     /** Brings the models once; [onPercent] while they come. */
-    suspend fun fetch(context: Context, onPercent: (Int) -> Unit) = withContext(Dispatchers.IO) {
-        val dir = folder(context).apply { mkdirs() }
-        val all = parts.sumOf { it.size }
-        var done = 0L
-        for (part in parts) {
-            val file = File(dir, part.name)
-            if (file.length() == part.size) { done += part.size; continue }
-            val fresh = File(dir, part.name + ".part")
-            val sum = MessageDigest.getInstance("SHA-256")
-            val connection = URL(part.url).openConnection() as HttpURLConnection
-            try {
-                connection.connectTimeout = 15_000; connection.readTimeout = 30_000
-                if (connection.responseCode != 200) throw IOException("Сервер ответил ${connection.responseCode}")
-                var shown = -1
-                connection.inputStream.use { from -> fresh.outputStream().use { to ->
-                    val piece = ByteArray(1 shl 16)
-                    while (true) {
-                        ensureActive()
-                        val n = from.read(piece)
-                        if (n < 0) break
-                        to.write(piece, 0, n); sum.update(piece, 0, n); done += n
-                        val percent = (done * 100 / all).toInt()
-                        if (percent != shown) { shown = percent; onPercent(percent) }
-                    }
-                } }
-                if (sum.digest().joinToString("") { "%02x".format(it) } != part.sha) throw IOException("Файл пришёл повреждённым")
-                if (!fresh.renameTo(file)) throw IOException("Файл не сохранился")
-            } finally { connection.disconnect(); fresh.delete() }
-        }
-    }
+    suspend fun fetch(context: Context, onPercent: (Int) -> Unit) = Part.fetch(folder(context), parts, onPercent)
 
     suspend fun remove(context: Context) = withContext(thread) { shut(); folder(context).deleteRecursively() }
 

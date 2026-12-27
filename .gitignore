@@ -8,6 +8,8 @@ local.properties
 native-libs/
 app/src/main/assets/*.tzf
 app/src/main/assets/*.bin
+# Made by tools/things.py, not fetched
+!app/src/main/assets/things.bin
 app/src/main/assets/*.onnx
 *.p12
 *.apk

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -90,6 +91,11 @@ fun VoiceScreen(state: AssistantState, glasses: GlassesStatus, actions: Actions,
         } else Pill(actions.viewfinder) {
             Icon(Icons.Viewfinder, null, Modifier.size(20.dp), Palette.Accent)
             Text("Видоискатель для ChatGPT и Gemini", style = MaterialTheme.typography.labelLarge)
+        }
+        Spacer(Modifier.height(10.dp))
+        Pill(actions.scout) {
+            Icon(Icons.Search, null, Modifier.size(20.dp), Palette.Accent)
+            Text("Что это и почём", style = MaterialTheme.typography.labelLarge)
         }
     }
 }

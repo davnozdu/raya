@@ -195,16 +195,19 @@ class ChatGptPlan(private val settings: Settings) {
 }
 
 /** The same talk as [LlmClient], in the only form that the plan takes: the Responses API, streamed and stored nowhere. */
-class PlanClient(private val plan: ChatGptPlan, private val model: String, private val thinking: String = "low", private val deep: Boolean = false) : Model {
+/** [sites]: its search looks only there. */
+class PlanClient(private val plan: ChatGptPlan, private val model: String, private val thinking: String = "low", private val deep: Boolean = false, private val sites: List<String> = emptyList()) : Model {
     override suspend fun reply(messages: List<JSONObject>, tools: JSONArray?, onText: suspend (String) -> Unit): StreamedReply {
         val name = model.ifBlank { first() }
         while (true) {
             val effort = Responses.effort(thinking) { "$name/$it" in refused || it == "none" && Responses.alwaysThinks(name) }
-            try { return ask(Responses.request(name, messages, tools, SEARCH !in refused, effort, if (deep) "medium" else "low"), onText) } catch (e: PlanException) {
+            try { return ask(Responses.request(name, messages, tools, SEARCH !in refused, effort, if (deep) "medium" else "low", if (SITES in refused) emptyList() else sites), onText) } catch (e: PlanException) {
                 Log.w("ChatGptPlan", "refused: ${e.message}")
                 val why = e.message.orEmpty()
                 // Not every model can think as briefly as asked, and not every account may search. It is remembered, not asked each time.
                 val news = e.code in 400..403 && when {
+                    // Named first: the search itself is not what was refused.
+                    sites.isNotEmpty() && ("filter" in why || "allowed_domains" in why) -> refused.add(SITES)
                     "web_search" in why && "effort" !in why -> refused.add(SEARCH)
                     // «Unsupported value: 'none' is not supported with the … model»: the reason is not always named.
                     effort != null && e.code == 400 -> refused.add("$name/$effort")
@@ -226,6 +229,7 @@ class PlanClient(private val plan: ChatGptPlan, private val model: String, priva
 
     private companion object {
         const val SEARCH = "web_search"
+        const val SITES = "sites"
         val refused: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
         /** Whose plan it is and the models of it. */
         @Volatile var offered: Pair<String, List<String>>? = null
@@ -313,7 +317,7 @@ object Responses {
     /** Terra is the fast one with clear, natural language and good eyes; the list itself begins with the slowest. */
     fun quick(models: List<String>): String? = listOf("terra", "luna", "mini").firstNotNullOfOrNull { kind -> models.firstOrNull { kind in it } } ?: models.firstOrNull()
 
-    fun request(model: String, messages: List<JSONObject>, tools: JSONArray?, ownSearch: Boolean = true, effort: String? = "low", search: String = "low"): JSONObject {
+    fun request(model: String, messages: List<JSONObject>, tools: JSONArray?, ownSearch: Boolean = true, effort: String? = "low", search: String = "low", sites: List<String> = emptyList()): JSONObject {
         val input = JSONArray()
         val orders = StringBuilder()
         for (m in messages) when (m.getString("role")) {
@@ -342,7 +346,8 @@ object Responses {
             }
             // The plan takes functions only in a group.
             val all = JSONArray().put(JSONObject().put("type", "namespace").put("name", GROUP).put("description", "Возможности очков и телефона.").put("tools", list))
-            if (ownSearch) all.put(JSONObject().put("type", SEARCH).put("search_context_size", search))
+            if (ownSearch) all.put(JSONObject().put("type", SEARCH).put("search_context_size", search)
+                .apply { if (sites.isNotEmpty()) put("filters", JSONObject().put("allowed_domains", JSONArray(sites))) })
             body.put("tools", all)
         }
         return body

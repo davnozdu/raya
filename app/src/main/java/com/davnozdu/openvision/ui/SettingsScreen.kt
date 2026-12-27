@@ -159,6 +159,8 @@ private fun Root(settings: Settings, glasses: GlassesStatus, open: (Page) -> Uni
         Item(Icons.OnAir, "Прямой эфир", if (settings.liveReady) Settings.LIVE.first { it.id == settings.liveService }.title else "Нет ключа") { open(Page.LIVE) }
         Divider()
         Item(Icons.Viewfinder, "Видоискатель", "ChatGPT, Gemini", onClick = actions.viewfinder)
+        Divider()
+        Item(Icons.Search, "Что это и почём", "Проба", onClick = actions.scout)
     }
     Title("Речь")
     Card {

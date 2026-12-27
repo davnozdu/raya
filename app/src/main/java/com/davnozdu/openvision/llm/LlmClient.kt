@@ -109,9 +109,12 @@ class LlmClient(baseUrl: String, private val key: String, private val model: Str
 
         fun message(role: String, text: String): JSONObject = JSONObject().put("role", role).put("content", text)
 
-        fun image(text: String, jpeg: ByteArray): JSONObject = JSONObject().put("role", "user").put("content", JSONArray()
-            .put(JSONObject().put("type", "text").put("text", text))
-            .put(JSONObject().put("type", "image_url").put("image_url",
-                JSONObject().put("url", "data:image/jpeg;base64," + Base64.encodeToString(jpeg, Base64.NO_WRAP)))))
+        fun image(text: String, jpeg: ByteArray) = images(text, listOf(jpeg))
+
+        fun images(text: String, jpegs: List<ByteArray>): JSONObject = JSONObject().put("role", "user").put("content", JSONArray()
+            .put(JSONObject().put("type", "text").put("text", text)).apply {
+                for (jpeg in jpegs) put(JSONObject().put("type", "image_url").put("image_url",
+                    JSONObject().put("url", "data:image/jpeg;base64," + Base64.encodeToString(jpeg, Base64.NO_WRAP))))
+            })
     }
 }

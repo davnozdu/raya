@@ -88,11 +88,17 @@ class Settings(context: Context) {
     /** «Верно?» after a command that the small model understood, until it is learnt. */
     var askRight by flag("ask_right", true)
     /** Whether a question about something fresh goes to Google by the Gemini key: ChatGPT looks things up itself, within its plan. */
-    val googles: Boolean get() = searchKey.isEmpty() && googleKey.isNotBlank() && (health.rest(GOOGLE) == null || health.due(GOOGLE)) &&
+    val googles: Boolean get() = searchKey.isEmpty() && googleThere &&
         !(providerId == "chatgpt" && answers("chatgpt") && health.rest("chatgpt") == null)
     val googleKey get() = key("gemini")
+    val googleThere get() = googleKey.isNotBlank() && (health.rest(GOOGLE) == null || health.due(GOOGLE))
     /** ChatGPT's plan when it is there but another AI answers: its search is paid for already. */
     fun planned(): Model? = if (answers("chatgpt") && health.rest("chatgpt") == null) client("chatgpt") else null
+    /** A quick search of ChatGPT's plan among [sites] only. */
+    fun seeker(sites: List<String>): Model? = if (answers("chatgpt") && health.rest("chatgpt") == null)
+        PlanClient(ChatGptPlan(this), model("chatgpt").let { if (Responses.light(it)) it else "" }, "none", sites = sites) else null
+    /** ChatGPT's clever model with a search of its own, for what may take its time; null without the plan. */
+    fun expert(): Model? = if (answers("chatgpt") && health.rest("chatgpt") == null) client("chatgpt", true) else null
     var searchKey: String
         get() = pasted(secret("search_key"))
         set(v) = keep("search_key", v)
@@ -179,6 +185,10 @@ class Settings(context: Context) {
     var sharpAtOnce by flag("sharp_at_once", true)
     /** Text in pictures is read on the phone, see [com.davnozdu.openvision.sight.TextReader]. On trial. */
     var readText by flag("read_text", false)
+    /** The screen «Что это и почём» says its answers aloud, see [Scout]. */
+    var scoutAloud by flag("scout_aloud", true)
+    /** It is at a flea market: old and used things, no hurry. */
+    var scoutOld by flag("scout_old", false)
     /** Photos show the lower middle of what the wide lens sees; otherwise all of it. */
     var closePhoto by flag("close_photo", false)
     val photoCloser get() = if (closePhoto) 1.5f else 1f

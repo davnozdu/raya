@@ -76,6 +76,11 @@
             </intent-filter>
         </activity>
         <activity android:name=".ViewfinderActivity" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".ScoutActivity" android:exported="false" android:screenOrientation="portrait" />
+        <!-- One picture of the screen «Что это и почём», for Google Lens and only when its button is pressed -->
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.shared" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared" />
+        </provider>
         <!-- «Hey Headphones, assistant»: headphones that ask the phone for its assistant -->
         <activity android:name=".HeadsetAssistActivity" android:exported="true" android:showWhenLocked="true" android:excludeFromRecents="true"
             android:taskAffinity="" android:theme="@android:style/Theme.NoDisplay">
