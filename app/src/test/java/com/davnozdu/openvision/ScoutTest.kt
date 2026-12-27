@@ -109,6 +109,7 @@ class ScoutTest {
         assertTrue("kleinanzeigen.de" in Mode.FLEA.orders(german))
         assertTrue("Прага, музей" in Mode.MUSEUM.orders(Land.HOME, "Прага, музей")); assertFalse("Телефон сейчас" in Mode.MUSEUM.orders(Land.HOME))
         assertTrue(Mode.FLEA.glance(german).isNotEmpty()); assertEquals("", Mode.TALK.glance(german))
+        for (mode in listOf(Mode.WALK, Mode.MUSEUM)) assertTrue(mode.name, "Цену билета" in mode.orders(german))
         // Of a menu only the advice is heard.
         assertEquals("Возьмите гуляш", Mode.MENU.aloud("\nВозьмите гуляш\nСуп, 80")); assertEquals("а\nб", Mode.MUSEUM.aloud("а\nб"))
         assertEquals(Mode.AUTO, Mode.of("что-то старое")); assertNull(Land.of("XX"))

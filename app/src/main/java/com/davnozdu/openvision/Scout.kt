@@ -52,6 +52,7 @@ import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -135,7 +136,13 @@ class Scout(private val context: Context, private val scope: CoroutineScope, pri
                     speaker?.let { voice -> focus.take(); voice.say(words); voice.awaitSilence(); focus.give() }
                 }
                 if (Assistant.state.value.microphone.isNotEmpty() || context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { delay(SHOWN_MS); return@launch }
-                val said = Once(context, settings).hear(PLACES, { scope.launch { view.update { it.copy(hearing = it.question.isNotEmpty()) } } }) { Mode.answered(it) != null && !Mode.looks(it) }
+                val said = coroutineScope {
+                    // Whoever calls her meanwhile has something to say to her: the question gives way.
+                    val called = launch { Assistant.state.first { it.microphone.isNotEmpty() || busy(it.stage) }; Log.i(TAG, "she was called, no question"); question?.cancel() }
+                    try {
+                        Once(context, settings).hear(PLACES, { scope.launch { view.update { it.copy(hearing = it.question.isNotEmpty()) } } }) { Mode.answered(it) != null && !Mode.looks(it) }
+                    } finally { called.cancel() }
+                }
                 val place = said?.let(Mode::answered)
                 Log.i(TAG, "the answer: ${if (said == null) "none" else place?.name ?: "no place in it"}")
                 if (said == null) return@launch
@@ -412,7 +419,8 @@ class Scout(private val context: Context, private val scope: CoroutineScope, pri
     }
 
     /** She is in a talk with the owner. */
-    fun talking() = Assistant.state.value.stage.let { it == Stage.LISTENING || it == Stage.THINKING || it == Stage.SPEAKING }
+    fun talking() = busy(Assistant.state.value.stage)
+    private fun busy(stage: Stage) = stage == Stage.LISTENING || stage == Stage.THINKING || stage == Stage.SPEAKING
 
     /** Only into the glasses or a headset: the seller need not hear what she thinks of the price. */
     fun ears() = context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in EARS }

@@ -52,6 +52,7 @@ class AudioRoute(private val context: Context, private val hungUp: () -> Unit) {
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
         if (!audio.setCommunicationDevice(chosen)) { audio.mode = AudioManager.MODE_NORMAL; return null }
         headset = chosen
+        holder = this
         audio.addOnCommunicationDeviceChangedListener(Runnable::run, routed)
         if (chosen.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
             ContextCompat.registerReceiver(context, calls, IntentFilter(BluetoothHeadset.ACTION_AUDIO_STATE_CHANGED), ContextCompat.RECEIVER_EXPORTED)
@@ -62,8 +63,16 @@ class AudioRoute(private val context: Context, private val hungUp: () -> Unit) {
         val old = headset ?: return
         if (old.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) context.unregisterReceiver(calls)
         audio.removeOnCommunicationDeviceChangedListener(routed)
+        headset = null
+        // Somebody else in the app may have the headset by now: she was called while «Где вы?» still waited for its answer.
+        if (holder !== this) return
+        holder = null
         audio.clearCommunicationDevice()
         audio.mode = AudioManager.MODE_NORMAL
-        headset = null
+    }
+
+    private companion object {
+        /** Who asked for the headset last. */
+        @Volatile var holder: AudioRoute? = null
     }
 }
