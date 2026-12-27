@@ -10,25 +10,25 @@ data class Market(val name: String, val usual: Int?, val low: Int?, val shop: St
 data class Seen(val said: String, val name: String, val tag: Int?)
 
 enum class Deal { GOOD, USUAL, DEAR, UNKNOWN }
-data class Verdict(val deal: Deal, val text: String)
+data class Judgement(val deal: Deal, val text: String)
 
 /** Whether a price is a fair one. Counted on the phone: an AI is not asked to do sums. */
 object Bargain {
     /** Cheaper by less than this is not worth the way. */
     private const val WORTH = 0.93f
 
-    fun judge(tag: Int?, m: Market): Verdict {
-        val usual = m.usual ?: m.low ?: return Verdict(Deal.UNKNOWN, "Цен в магазинах не нашлось.")
+    fun judge(tag: Int?, m: Market): Judgement {
+        val usual = m.usual ?: m.low ?: return Judgement(Deal.UNKNOWN, "Цен в магазинах не нашлось.")
         val low = m.low?.takeIf { it <= usual }
         val few = if (m.offers in 1..2) "Данных мало. " else ""
         val shop = m.shop.ifEmpty { m.from }
-        if (tag == null) return Verdict(Deal.UNKNOWN, few + "Обычно ${crowns(usual)}" + if (low != null && low < usual * WORTH) ", дешевле всего ${crowns(low)}: $shop." else ".")
+        if (tag == null) return Judgement(Deal.UNKNOWN, few + "Обычно ${crowns(usual)}" + if (low != null && low < usual * WORTH) ", дешевле всего ${crowns(low)}: $shop." else ".")
         val cheaper = if (low != null && low < tag * WORTH) " Дешевле есть за ${crowns(low)}: $shop." else ""
         return when {
-            tag < usual * 0.4f -> Verdict(Deal.UNKNOWN, "Цена намного ниже обычной, ${crowns(usual)}. Проверьте, тот ли это товар и новый ли он.")
-            tag <= (low ?: 0) * 1.02f || tag <= usual * 0.85f -> Verdict(Deal.GOOD, few + "Хорошая цена. Обычно ${crowns(usual)}.$cheaper")
-            tag <= usual * 1.08f -> Verdict(Deal.USUAL, few + "Цена обычная.$cheaper")
-            else -> Verdict(Deal.DEAR, few + "Дороже обычного на ${crowns(tag - usual)}.$cheaper")
+            tag < usual * 0.4f -> Judgement(Deal.UNKNOWN, "Цена намного ниже обычной, ${crowns(usual)}. Проверьте, тот ли это товар и новый ли он.")
+            tag <= (low ?: 0) * 1.02f || tag <= usual * 0.85f -> Judgement(Deal.GOOD, few + "Хорошая цена. Обычно ${crowns(usual)}.$cheaper")
+            tag <= usual * 1.08f -> Judgement(Deal.USUAL, few + "Цена обычная.$cheaper")
+            else -> Judgement(Deal.DEAR, few + "Дороже обычного на ${crowns(tag - usual)}.$cheaper")
         }
     }
 

@@ -19,7 +19,7 @@ import com.davnozdu.openvision.text.Bargain
 import com.davnozdu.openvision.text.Market
 import com.davnozdu.openvision.text.Seen
 import com.davnozdu.openvision.text.SpeechText
-import com.davnozdu.openvision.text.Verdict
+import com.davnozdu.openvision.text.Judgement
 import com.davnozdu.openvision.tools.Appraiser
 import com.davnozdu.openvision.tools.Prices
 import com.davnozdu.openvision.tools.Zbozi
@@ -47,7 +47,7 @@ import org.json.JSONException
  * ends. At a flea market a thing is shown by a touch, from several sides if need be, and its worth is looked for without haste, see [Appraiser]. */
 class Scout(private val context: Context, private val scope: CoroutineScope, private val settings: Settings, private val aloud: () -> Boolean) {
     /** [guess]: the phone's own, at once. */
-    data class View(val guess: String = "", val seen: Seen = Seen("", "", null), val market: Market? = null, val verdict: Verdict? = null,
+    data class View(val guess: String = "", val seen: Seen = Seen("", "", null), val market: Market? = null, val verdict: Judgement? = null,
         val busy: Boolean = false, val searching: Boolean = false, val trouble: String = "", val find: Appraisal? = null, val sides: Int = 0)
     val view = MutableStateFlow(View())
     /** The last thing in full size, for Google Lens. */

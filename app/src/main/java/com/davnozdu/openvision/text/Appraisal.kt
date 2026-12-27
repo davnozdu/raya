@@ -6,15 +6,15 @@ data class Appraisal(val what: String, val low: Int?, val high: Int?, val sure: 
     val sold get() = examples.count { SOLD.containsMatchIn(it) && LINK.containsMatchIn(it) }
 
     /** [tag]: what the seller wants, when that can be seen. */
-    fun verdict(tag: Int?): Verdict {
-        if (low == null || high == null) return Verdict(Deal.UNKNOWN, "За сколько такие продают, найти не удалось.")
+    fun verdict(tag: Int?): Judgement {
+        if (low == null || high == null) return Judgement(Deal.UNKNOWN, "За сколько такие продают, найти не удалось.")
         val usual = if (low == high) "около ${Bargain.crowns(low)}" else "от $low до $high ${if (high % 10 == 1 && high % 100 != 11) "кроны" else "крон"}"
         val basis = if (sold == 0) " Проданных таких не нашлось, это прикидка." else ""
         return when {
-            tag == null -> Verdict(Deal.UNKNOWN, "Такие стоят $usual.$basis")
-            tag > high * 1.1f -> Verdict(Deal.DEAR, "Просят дорого: такие стоят $usual.$basis")
-            tag < low -> Verdict(Deal.GOOD, "Просят меньше обычного: такие стоят $usual.$basis")
-            else -> Verdict(Deal.USUAL, "Просят обычную цену: такие стоят $usual.$basis")
+            tag == null -> Judgement(Deal.UNKNOWN, "Такие стоят $usual.$basis")
+            tag > high * 1.1f -> Judgement(Deal.DEAR, "Просят дорого: такие стоят $usual.$basis")
+            tag < low -> Judgement(Deal.GOOD, "Просят меньше обычного: такие стоят $usual.$basis")
+            else -> Judgement(Deal.USUAL, "Просят обычную цену: такие стоят $usual.$basis")
         }
     }
 
