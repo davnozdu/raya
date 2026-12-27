@@ -31,6 +31,9 @@ class UtteranceAssembler(private val grace: (String) -> Int = { 700 }) {
     /** What has been heard so far, for the screen and for interrupting. */
     val live: String get() = join(done.toString(), open)
 
+    /** The words of a phrase that seems to be over: silence has come, and it is only waited whether more will be said. */
+    val resting: String? get() = if (open.isEmpty()) done.toString().ifEmpty { null } else if (doubt >= 0 && doubtMs >= RESTING_MS) live else null
+
     /** [events] for the last [audioMs] of audio; returns a finished utterance or null. [level]: how loud that audio was. */
     fun accept(events: String?, audioMs: Int, level: Int = 0): String? {
         quietMs += audioMs
@@ -86,5 +89,6 @@ class UtteranceAssembler(private val grace: (String) -> Int = { 700 }) {
         /** Below this the voice clearly goes on. */
         const val UNCERTAIN = 0.3f
         const val LEAST_VOICE = 200
+        const val RESTING_MS = 160
     }
 }

@@ -83,6 +83,7 @@ import com.davnozdu.openvision.text.Lesson
 import com.davnozdu.openvision.text.ModelAnswer
 import com.davnozdu.openvision.text.Wording
 import com.davnozdu.openvision.speech.NativeTts
+import com.davnozdu.openvision.speech.PreciseModel
 import com.davnozdu.openvision.tools.Access
 import java.io.IOException
 import kotlin.math.roundToInt
@@ -90,7 +91,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import org.json.JSONException
 
-enum class Page(val title: String) { ROOT("Настройки"), AI("Искусственный интеллект"), GLASSES("Очки"), LIVE("Прямой эфир"), HOME("Умный дом"), TALK("Разговор"), SOUND("Музыка и передачи"), GESTURES("Вызов касанием"), VOICE("Голос помощника"), SEARCH("Поиск в интернете"), PHONE("Доступ к телефону"), COMMANDS("Быстрые команды"), HISTORY("История разговоров"), ABOUT_ME("О вас"), BACKUP("Резервная копия") }
+enum class Page(val title: String) { ROOT("Настройки"), AI("Искусственный интеллект"), GLASSES("Очки"), LIVE("Прямой эфир"), HOME("Умный дом"), TALK("Разговор"), HEARING("Распознавание речи"), SOUND("Музыка и передачи"), GESTURES("Вызов касанием"), VOICE("Голос помощника"), SEARCH("Поиск в интернете"), PHONE("Доступ к телефону"), COMMANDS("Быстрые команды"), HISTORY("История разговоров"), ABOUT_ME("О вас"), BACKUP("Резервная копия") }
 
 @Composable
 fun SettingsScreen(page: Page, open: (Page) -> Unit, glasses: GlassesStatus, actions: Actions) {
@@ -109,6 +110,7 @@ fun SettingsScreen(page: Page, open: (Page) -> Unit, glasses: GlassesStatus, act
                 Page.LIVE -> Live(settings)
                 Page.HOME -> Home(settings)
                 Page.TALK -> Talk(settings)
+                Page.HEARING -> Hearing(settings)
                 Page.SOUND -> Sound(settings)
                 Page.GESTURES -> Gestures(settings)
                 Page.VOICE -> Voice(settings)
@@ -160,6 +162,8 @@ private fun Root(settings: Settings, glasses: GlassesStatus, open: (Page) -> Uni
     Title("Речь")
     Card {
         Item(Icons.Mic, "Разговор", if (settings.wakeRequired) settings.wakePhrases.substringBefore(',').trim().replaceFirstChar { it.uppercaseChar() } else "Без обращения") { open(Page.TALK) }
+        Divider()
+        Item(Icons.Mic, "Распознавание речи", if (!PreciseModel.here(LocalContext.current)) "Обычное" else if (settings.precise) "Точное" else "Точное выключено") { open(Page.HEARING) }
         Divider()
         Item(Icons.Speaker, "Голос помощника", NativeTts.VOICES.getOrNull(settings.voice)?.second.orEmpty()) { open(Page.VOICE) }
     }
@@ -691,6 +695,25 @@ private fun Talk(settings: Settings) {
             Row(Modifier.fillMaxWidth().padding(16.dp, 12.dp), Arrangement.SpaceBetween) { Text(c.first); Text(c.second, color = Palette.Muted) }
         }
     }
+}
+
+@Composable
+private fun Hearing(settings: Settings) {
+    val context = LocalContext.current
+    val state by PreciseModel.state.collectAsState()
+    var removed by remember { mutableIntStateOf(0) }
+    val here = remember(state, removed) { PreciseModel.here(context) }
+    val busy = state.startsWith("Начинаю") || state.startsWith("Скачиваю") || state.startsWith("Проверяю")
+    Note("Обычное распознавание пишет слова сразу, пока вы говорите. Точное слушает законченную фразу ещё раз целиком и исправляет ошибки. Оно особенно помогает при быстрой речи и диктовке, ответ начнётся чуть позже.")
+    if (here) {
+        Card { Toggle("Точное распознавание", settings.precise) { settings.precise = it } }
+        Note("Размер: ${PreciseModel.SIZE / 1_000_000} МБ. Работает без интернета и только по-русски, английские названия тоже пишет. Простые команды и переводчик обходятся обычным.")
+        OutlinedButton({ PreciseModel.remove(context); removed++ }, Modifier.fillMaxWidth()) { Text("Удалить модель") }
+    } else {
+        Button({ PreciseModel.fetch(context.applicationContext) }, Modifier.fillMaxWidth(), enabled = !busy) { Text("Скачать точную модель (${PreciseModel.SIZE / 1_000_000} МБ)") }
+        Note("Скачивается один раз, лучше по Wi-Fi. Не закрывайте программу, пока идёт загрузка. Если связь прервётся, она продолжится с того же места.")
+    }
+    if (state.isNotEmpty()) Text(state, Modifier.padding(horizontal = 4.dp))
 }
 
 @Composable

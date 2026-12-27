@@ -8,7 +8,8 @@ if(NOT EXISTS "${TINYASR_LIB}")
     message(FATAL_ERROR "libtinyasr.a not found, run tools/build_tinyasr.sh first")
 endif()
 
-add_library(speech SHARED asr_jni.c tts_jni.c)
+add_library(speech SHARED asr_jni.c tts_jni.c giga_jni.c gigaam/gigaam.c)
+set_source_files_properties(gigaam/gigaam.c PROPERTIES COMPILE_OPTIONS "-ffp-contract=fast")
 # The engine is unusable without optimisation, also in debug builds.
 target_compile_options(speech PRIVATE -O3 -Wall)
 target_link_libraries(speech PRIVATE "${TINYASR_LIB}" unwind m log)

@@ -83,6 +83,8 @@ class Settings(context: Context) {
     var thinking by text("thinking", "low")
     /** The small model for commands, when there is one, see [com.davnozdu.openvision.llm.CommandModel]. */
     var ownModel by flag("own_model", true)
+    /** Whole phrases are heard once more by the exact model, when it is there, see [com.davnozdu.openvision.speech.Precise]. */
+    var precise by flag("precise", true)
     /** «Верно?» after a command that the small model understood, until it is learnt. */
     var askRight by flag("ask_right", true)
     /** Whether a question about something fresh goes to Google by the Gemini key: ChatGPT looks things up itself, within its plan. */

@@ -26,8 +26,13 @@ import com.davnozdu.openvision.speech.AudioRoute
 import com.davnozdu.openvision.speech.Listener
 import com.davnozdu.openvision.speech.SoundFocus
 import com.davnozdu.openvision.speech.Speaker
+import com.davnozdu.openvision.speech.Precise
+import com.davnozdu.openvision.speech.PreciseModel
 import com.davnozdu.openvision.speech.SpeechModels
 import com.davnozdu.openvision.text.Hints
+import com.davnozdu.openvision.text.Misheard
+import com.davnozdu.openvision.text.SecondEar
+import com.davnozdu.openvision.text.WakePhrase
 import com.davnozdu.openvision.ui.TalkPanel
 import android.os.Handler
 import android.os.Looper
@@ -168,8 +173,14 @@ class AssistantService : LifecycleService() {
         val audio = AudioRoute(this, ::hungUp).also { route = it }
         val headset = audio.open(settings.glassesMic, settings.headphones)
         speaker?.headset = audio.headset
+        val wake = WakePhrase(settings.wakePhrases)
         fun main(action: suspend () -> Unit) { lifecycleScope.launch { action() } }
         listener = Listener(models, audio.headset, Hints.of(settings.wakePhrases),
+            precise = if (settings.precise && PreciseModel.here(this)) ({ Precise(this, Hints.of(settings.wakePhrases).split(' ')) }) else null,
+            // Only what is said to her: while she waits to be called, the talk nearby must not cost twice; while she speaks only a few words count,
+            // and a dictaphone waits for one phrase alone.
+            worth = { text -> Assistant.state.value.let { it.dictating == 0L && (it.stage == Stage.LISTENING || it.stage != Stage.THINKING && it.stage != Stage.SPEAKING && (it.meeting || wake.strip(Misheard.mend(text)) != null)) } && !SecondEar.needless(text) },
+            choose = { first, second -> SecondEar.choose(first, second, wake) },
             onSound = { pcm, n -> brain.onSound(pcm, n) },
             onReady = { main {
                 if (audio.headset?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) withTimeoutOrNull(1500) { audio.connected.await() }
