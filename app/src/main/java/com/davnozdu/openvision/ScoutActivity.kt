@@ -88,7 +88,9 @@ import com.davnozdu.openvision.ui.linked
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.asExecutor
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -107,6 +109,7 @@ class ScoutActivity : ComponentActivity() {
     private var cameras: ProcessCameraProvider? = null
     private var preview: Preview? = null
     private var frames: ImageAnalysis? = null
+    private var watchman: Job? = null
     private lateinit var screen: PreviewView
 
     private var aloud by mutableStateOf(true)
@@ -152,10 +155,14 @@ class ScoutActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Situation.look = look
+        watchman = lifecycleScope.launch {
+            // The assistant takes the same camera for a photo, and lets go of it for all: afterwards the picture comes back by itself.
+            while (true) { delay(BACK_MS); preview?.let { if (cameras?.isBound(it) != true && !scout.talking()) { Log.i(TAG, "the camera was taken, opened again"); open() } } }
+        }
         scout.here(asks = asks && !intent.getBooleanExtra("quiet", false))
     }
     /** Outside a shop the answer is still looked for: it will be there when the screen is seen again. */
-    override fun onStop() { if (Situation.look === look) Situation.look = null; scout.away(); super.onStop() }
+    override fun onStop() { watchman?.cancel(); if (Situation.look === look) Situation.look = null; scout.away(); super.onStop() }
     override fun onDestroy() { scout.close(); super.onDestroy() }
 
     private fun fetch() {
@@ -222,7 +229,9 @@ class ScoutActivity : ComponentActivity() {
     private fun touched(wish: Wish = Wish.LOOK) {
         wished = wish
         val mine = preview
-        if (!intent.hasExtra("picture") && !intent.hasExtra("at") && (mine == null || cameras?.isBound(mine) != true)) open()
+        if (mine != null && cameras?.isBound(mine) == true) return
+        // Whoever touches a screen that was opened for a check has the camera, too.
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) open() else permission.launch(Manifest.permission.CAMERA)
     }
 
     /** Google's own search by a picture shows the offers of shops, and similar things where there is no maker. */
@@ -347,6 +356,7 @@ class ScoutActivity : ComponentActivity() {
         const val TAG = "Scout"
         /** So often a frame is glanced at: coarse brightness only, that costs next to nothing. */
         const val EVERY_MS = 80L
+        const val BACK_MS = 1_000L
         /** What one may choose by hand. */
         val PLACES = Mode.entries - Mode.AUTO - Mode.TALK
         val LENS = listOf("com.google.android.googlequicksearchbox" to "com.google.android.apps.search.lens.LensShareEntryPointActivity",
