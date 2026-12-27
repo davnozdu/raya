@@ -5,10 +5,11 @@ import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
-import android.graphics.Rect
+import android.graphics.Matrix
 import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
+import com.davnozdu.openvision.sight.Turn
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
@@ -18,20 +19,36 @@ import java.util.Locale
 import kotlin.math.max
 
 /** A picture as it was taken; [forModel] is the small copy that is sent. */
-class Photo(private val source: ImageDecoder.Source, private val original: ByteArray?, private val mime: String) {
+class Photo(private val source: ImageDecoder.Source, private val original: ByteArray?, private val mime: String, private val file: () -> ByteArray? = { original }) {
     /** All of it, turned upright. */
-    fun upright(): Bitmap = ImageDecoder.decodeBitmap(source) { decoder, _, _ -> decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
+    fun upright(): Bitmap = decode(Int.MAX_VALUE)
+
+    /** What Android leaves to be turned, see [Turn]. */
+    private val turn by lazy { try { file()?.let { b -> Turn.of(b).let { if (it == 0) null else it to Turn.size(b) } } } catch (e: IOException) { null } }
+
+    /** Upright, its longer side at most [side]. The file itself, which goes into the gallery, stays as it was taken. */
+    private fun decode(side: Int): Bitmap {
+        val (degrees, stored) = turn ?: (0 to null)
+        var done = false
+        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            val longest = max(info.size.width, info.size.height)
+            if (longest > side) decoder.setTargetSize(info.size.width * side / longest, info.size.height * side / longest)
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            // An Android that turns it by itself gives its sides the other way round.
+            done = stored != null && stored.first != stored.second && info.size.width == stored.second && info.size.height == stored.first
+        }
+        if (degrees == 0 || done) return bitmap
+        return Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, Matrix().apply { postRotate(degrees.toFloat()) }, true).also { bitmap.recycle() }
+    }
 
     /** Only 1/[factor] of the width and height, in its own full detail: the middle across, but the lower part, because the eyes
      * are lowered to what is read or held, and the head with the lens is not. */
     fun closer(factor: Float): Photo {
         if (factor <= 1f) return this
-        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-            val w = (info.size.width / factor).toInt(); val h = (info.size.height / factor).toInt()
-            val x = (info.size.width - w) / 2; val y = info.size.height - h
-            decoder.crop = Rect(x, y, x + w, y + h)
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        }
+        val all = upright()
+        val w = (all.width / factor).toInt(); val h = (all.height / factor).toInt()
+        val bitmap = Bitmap.createBitmap(all, (all.width - w) / 2, all.height - h, w, h)
+        all.recycle()
         val jpeg = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }.toByteArray()
         bitmap.recycle()
         return of(jpeg, "image/jpeg")
@@ -46,11 +63,7 @@ class Photo(private val source: ImageDecoder.Source, private val original: ByteA
     fun whole(): ByteArray = forModel(Int.MAX_VALUE, 92)
 
     private fun forModel(side: Int, quality: Int = 82): ByteArray {
-        val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-            val longest = max(info.size.width, info.size.height)
-            if (longest > side) decoder.setTargetSize(info.size.width * side / longest, info.size.height * side / longest)
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        }
+        val bitmap = decode(side)
         // Up to 48 MB outside the heap: not left for the collector.
         try { return ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }.toByteArray() } finally { bitmap.recycle() }
     }
@@ -86,7 +99,7 @@ class Photo(private val source: ImageDecoder.Source, private val original: ByteA
                 arrayOf(Environment.DIRECTORY_PICTURES + "/Очки/", Environment.DIRECTORY_DOWNLOADS + "/Meta AI/"), "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC")
                 ?.use { if (it.moveToFirst()) of(context, ContentUris.withAppendedId(images, it.getLong(0))) else null }
         }
-        fun of(context: Context, uri: Uri) = Photo(ImageDecoder.createSource(context.contentResolver, uri), null, "")
+        fun of(context: Context, uri: Uri) = Photo(ImageDecoder.createSource(context.contentResolver, uri), null, "") { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }
     }
 }
 

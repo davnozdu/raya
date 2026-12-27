@@ -131,6 +131,14 @@ sealed interface LocalCommand {
 
         /** Whether the answer may hang on small letters: then the picture is sent whole, otherwise a lighter one, which is quicker. */
         fun letters(phrase: String) = letters.containsMatchIn(ModelAnswer.plain(phrase))
+        /** Asked only for what is written, not for advice or the look of it: the text says it all, and no picture need go along. */
+        private val words = Regex("(?:^| )(?:прочитай|прочти|прочитать|переведи|перевод|написано|надпис[а-я]*)(?: |$)")
+        private val beyond = Regex("посовет|порекоменд|выбери|подробн|разбери|разгляд|цвет|выгляд|картинк|рису|фото|эмблем|логотип|номер|кто|где|почему")
+        fun onlyWords(phrase: String) = ModelAnswer.plain(phrase).let { words.containsMatchIn(it) && !beyond.containsMatchIn(it) }
+
+        /** «Прочитай, что здесь написано», and nothing more: Russian text she then says herself, without the AI. */
+        private val recite = Regex("^(?:(?:прочитай|прочти)(?: (?:это|вслух|что (?:здесь|тут|там) написано|(?:эту |этот )?(?:вывеску|надпись|табличку|объявление|ценник|этикетку|текст)))*|что (?:здесь|тут|там) написано)$")
+        fun recites(phrase: String) = recite.matches(ModelAnswer.plain(phrase).split(' ').filter { it !in filler }.joinToString(" "))
         private val kept = Regex("сообщени|смс|sms|заметк|напоминани|уведомлени|календар|письм")
 
         private val more = Regex(" (?:и|а|потом|затем)(?: (?:и|а|потом|затем|еще|сразу|мне|после этого))* (?:посоветуй|порекомендуй|разбери|подбери|выбери|помоги|скажи|расскажи|ответь|отвечай|опиши|объясни|прочитай|прочти|переведи|определи|узнай|посчитай|посмотри|найди|проверь|" +

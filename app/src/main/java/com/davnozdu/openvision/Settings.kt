@@ -177,6 +177,8 @@ class Settings(context: Context) {
         set(v) = cameraFile.writeText(v.joinToString("\n", postfix = "\n"))
     /** ChatGPT and Gemini get the sharp video over Wi-Fi from the first frame, which then comes some seconds later; otherwise the Bluetooth one first. */
     var sharpAtOnce by flag("sharp_at_once", true)
+    /** Text in pictures is read on the phone, see [com.davnozdu.openvision.sight.TextReader]. On trial. */
+    var readText by flag("read_text", false)
     /** Photos show the lower middle of what the wide lens sees; otherwise all of it. */
     var closePhoto by flag("close_photo", false)
     val photoCloser get() = if (closePhoto) 1.5f else 1f

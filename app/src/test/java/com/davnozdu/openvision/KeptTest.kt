@@ -92,6 +92,14 @@ class KeptTest {
         for (p in listOf("Что это?", "Что передо мной?", "Сделай фото и скажи, что это за здание", "Какая это порода?")) assertFalse(p, LocalCommand.letters(p))
     }
 
+    @Test fun theTextAloneIsEnoughOnlyForItsWords() {
+        for (p in listOf("Прочитай, что здесь написано", "Что здесь написано?", "Прочитай вывеску")) { assertTrue(p, LocalCommand.recites(p)); assertTrue(p, LocalCommand.onlyWords(p)) }
+        for (p in listOf("Переведи вывеску", "Прочитай меню и переведи")) { assertFalse(p, LocalCommand.recites(p)); assertTrue(p, LocalCommand.onlyWords(p)) }
+        for (p in listOf("Сделай фото меню и посоветуй", "Прочитай меню и посоветуй блюдо", "Что это?", "Какого цвета надпись?")) { assertFalse(p, LocalCommand.recites(p)); assertFalse(p, LocalCommand.onlyWords(p)) }
+        // «Что это» in a shop waits for no text.
+        assertFalse(LocalCommand.letters("Что это?"))
+    }
+
     @Test fun confirmedOnceIsDoneAtOnceButStillAsked() {
         val once = Learned.agree(emptyList(), "угомони телефон", "CALM_ON")
         assertEquals("CALM_ON" to Understood(local = LocalCommand.Calm(true)), Learned.guess(once, "Угомони телефон!"))

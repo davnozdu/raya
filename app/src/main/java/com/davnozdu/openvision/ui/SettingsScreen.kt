@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import android.content.Intent
 import android.net.Uri
 import com.davnozdu.openvision.Backup
+import com.davnozdu.openvision.sight.TextReader
 import com.davnozdu.openvision.Assistant
 import com.davnozdu.openvision.BuildConfig
 import com.davnozdu.openvision.AssistantService
@@ -426,6 +427,7 @@ private fun Glasses(settings: Settings, glasses: GlassesStatus, actions: Actions
     Note("ChatGPT и Gemini получают видео 1080×1920 с первого кадра, но картинка появится на несколько секунд позже: сначала включается Wi-Fi очков. Выключено: картинка быстрее, но сначала размытая.")
     OutlinedButton(actions.soundAccess, Modifier.fillMaxWidth(), enabled = glasses.ready) { Text("Чистый звук для видео") }
     Note("Разрешает брать звук видео прямо с микрофонов очков, 48 кГц. Без этого звук идёт как в телефонном звонке.")
+    TextOnPictures(settings)
     Card { Toggle("Снимок ближе", settings.closePhoto) { settings.closePhoto = it } }
     Note("Объектив очков очень широкий, и предметы на фото кажутся далёкими. Включено: остаётся нижняя часть кадра, в полтора раза крупнее. Выключено: весь кадр.")
     Card { Toggle("Чёткое видео", settings.sharpVideo) { settings.sharpVideo = it } }
@@ -558,6 +560,29 @@ private fun PhoneAccess(settings: Settings) {
     }
     Note("«Рая» звонит сразу, если вы назвали контакт точно. Если подходят несколько номеров, она переспросит.")
     Note("То, что «Рая» нашла по вашему вопросу, уходит в ИИ, который отвечает: иначе он не сможет об этом рассказать. Коды и пароли из сообщений приложение старается скрыть.")
+}
+
+/** Reading text on the phone: its models come from the net when it is first switched on. */
+@Composable
+private fun TextOnPictures(settings: Settings) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var percent by remember { mutableIntStateOf(-1) }
+    var trouble by remember { mutableStateOf("") }
+    var on by remember { mutableStateOf(settings.readText && TextReader.ready(context)) }
+    Card { Toggle("Читать текст на телефоне (проба)", on) { wanted ->
+        trouble = ""
+        if (!wanted) { on = false; settings.readText = false } else if (percent < 0) scope.launch {
+            on = true
+            percent = 0
+            try { TextReader.fetch(context) { percent = it }; settings.readText = true }
+            catch (e: IOException) { on = false; trouble = "Модели не скачались: ${e.message ?: "нет связи"}" }
+            finally { percent = -1 }
+        }
+    } }
+    if (percent >= 0) Note("Скачиваю модели, $percent %. Не закрывайте эту страницу.")
+    if (trouble.isNotEmpty()) Note(trouble)
+    Note("Вывески, упаковки, меню и ценники «Рая» сначала читает сама, на телефоне: русский и другие языки Европы. Русскую надпись по просьбе «прочитай» скажет без интернета. Камера телефона сама приближает текст. При первом включении скачивается 44 МБ.")
 }
 
 @Composable
