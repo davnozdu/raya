@@ -28,6 +28,10 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
 
     private val history = mutableListOf<JSONObject>()
     private var reading: Tales.Tale? = null
+    /** It has said already in this talk that it is a book. */
+    private var told = false
+    /** The last answer was a question. */
+    private var asks = false
     /** The letter that sounds now. */
     @Volatile private var place = -1
     /** The voice of Skaz has answered in this talk. Once it fails, the built-in one stays: two voices in turn would frighten. */
@@ -55,6 +59,7 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
     fun begin() = lead {
         reading = null
         history.clear()
+        told = false
         // The first phrase of a voice takes seconds; it also shows whether the voice is there at all.
         lent = settings.storyVoice.isNotEmpty() && skaz.say("Здравствуй!", settings.storyVoice, WARM_MS) != null
         dress(speaker!!)
@@ -63,8 +68,9 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
         val letter = settings.storyLetter.trim()
         if (letter.isNotEmpty() && settings.storyLetterRead != letter.hashCode()) { say(Story.letter(if (lent) lender else Story.Lender.NOBODY, letter)); settings.storyLetterRead = letter.hashCode() }
         val open = tales.open()
-        if (open == null) say(Story.offer(tales.all().sortedBy { it.read }.map { it.title })) else say(recall(open) + " " + Story.GO_ON)
-        choose(open)
+        say(Story.DAY)
+        history += LlmClient.message("assistant", Story.DAY)
+        choose(open, chat = true)
     }
 
     /** The screen was touched: the book falls silent and listens. */
@@ -72,12 +78,18 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
         val tale = reading?.let { r -> tales.all().firstOrNull { it.id == r.id } }
         if (tale == null) { choose(tales.open()); return@lead }
         view.update { it.copy(title = tale.title) }
-        val heard = listen(7_000)
-        when (if (heard == null) Wish.ON else Story.wish(heard)) {
-            Wish.ON, Wish.YES -> read(tale)
+        var heard = listen(7_000)
+        var next: Next = Next.Same
+        // The book has asked something itself: it waits for the answer before it reads on.
+        while (heard != null && Story.wish(heard) == null) {
+            next = answer(heard, tale)
+            heard = if (next == Next.Same && asks) listen(9_000) else null
+        }
+        when (if (heard == null) null else Story.wish(heard)) {
             Wish.ENOUGH -> goodnight()
             Wish.OTHER, Wish.NO -> other()
-            null -> follow(answer(heard!!, tale)) { read(tale) }
+            Wish.ON, Wish.YES -> read(tale)
+            null -> follow(next) { read(tale) }
         }
     }
 
@@ -108,23 +120,31 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
         choose(null)
     }
 
-    /** [offered]: what «да» means. */
-    private suspend fun choose(offered: Tales.Tale?) {
+    /** [offered]: what «да» means; [chat]: one talks freely, and a tale begins only when it is asked for. */
+    private suspend fun choose(offered: Tales.Tale?, chat: Boolean = false) {
         var one = offered
+        var free = chat
         var silent = 0
         while (true) {
             val heard = listen()
-            if (heard == null) { if (++silent > 1) { step(Step.WAITING); return }; say(Story.AGAIN); continue }
+            if (heard == null) {
+                if (++silent > 1) { step(Step.WAITING); return }
+                val open = one
+                // The talk has run dry: time for a tale.
+                say(if (!free) Story.AGAIN else if (open != null) recall(open) + " " + Story.GO_ON else Story.offer(tales.all().sortedBy { it.read }.map { it.title }))
+                free = false
+                continue
+            }
             silent = 0
             val all = tales.all()
-            val wish = Story.wish(heard)
-            val named = if (Story.question(heard)) null else Story.pick(heard, all.map { it.title })
+            val wish = if (free) Story.order(heard) else Story.wish(heard)
+            val named = if (Story.question(heard) || free && !Story.reads(heard)) null else Story.pick(heard, all.map { it.title })
             if (named != null && wish != Wish.ENOUGH) return read(all[named])
             when (wish) {
                 Wish.ENOUGH -> return goodnight()
-                Wish.OTHER, Wish.NO -> { val not = one?.id; one = null; say(Story.offer(all.filter { it.id != not }.sortedBy { it.read }.map { it.title })) }
-                Wish.ON, Wish.YES -> { val tale = one ?: all.singleOrNull(); if (tale != null) return read(tale); say(Story.offer(all.map { it.title })) }
-                null -> when (val next = answer(heard, null)) { Next.Same -> {}; Next.Over -> return goodnight(); Next.Wait -> return step(Step.WAITING); is Next.Read -> return read(next.tale) }
+                Wish.OTHER, Wish.NO -> { val not = one?.id; one = null; free = false; say(Story.offer(all.filter { it.id != not }.sortedBy { it.read }.map { it.title })) }
+                Wish.ON, Wish.YES -> { val tale = one ?: all.singleOrNull(); if (tale != null) return read(tale); free = false; say(Story.offer(all.map { it.title })) }
+                null -> when (val next = answer(heard, null)) { Next.Same -> free = true; Next.Over -> return goodnight(); Next.Wait -> return step(Step.WAITING); is Next.Read -> return read(next.tale) }
             }
         }
     }
@@ -171,6 +191,16 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
         say(Story.good(child, reading != null || tales.open() != null))
         reading = null
         view.value = View()
+        if (settings.storyKeeps) remember()
+    }
+
+    private suspend fun remember() {
+        val talk = history.joinToString("\n") { (if (it.optString("role") == "user") "Ребёнок: " else "Книга: ") + it.optString("content") }
+        if (history.count { it.optString("role") == "user" } < 2) return
+        try {
+            settings.storyMemory = settings.client(false).reply(listOf(LlmClient.message("user", Story.remember(settings.storyMemory, talk))), null) {}.content.trim().take(1_500)
+        } catch (e: IOException) { Log.i(TAG, "nothing remembered", e) } catch (e: JSONException) { Log.i(TAG, "nothing remembered", e) }
+        history.clear()
     }
 
     private suspend fun recall(tale: Tales.Tale): String {
@@ -182,13 +212,22 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
 
     private suspend fun answer(heard: String, tale: Tales.Tale?): Next {
         // After such a question the tale does not simply go on.
-        Story.fixed(heard, lender)?.let { say(it); return if (Frost.heavy(heard)) Next.Wait else Next.Same }
+        asks = false
+        val heavy = Frost.heavy(heard)
+        // That it is a book, it says plainly once; after that the talk goes on in its own words.
+        if (heavy || !told) Story.fixed(heard, lender)?.let {
+            say(it)
+            if (heavy) return Next.Wait
+            told = true; asks = true
+            history += LlmClient.message("user", heard); history += LlmClient.message("assistant", it)
+            return Next.Same
+        }
         step(Step.THINKING)
         val all = tales.all()
         history += LlmClient.message("user", heard)
         while (history.size > MEMORY) history.removeAt(0)
         val before = tale?.let { tales.text(it.id).take(it.at).takeLast(BEFORE) }.orEmpty()
-        val order = Story.prompt(child, lender, settings.storyOrders, all.take(40).map { t -> "«${t.title}»" + if (t.begun) " (прочитано ${t.percent}%)" else if (t.done) " (прочитана)" else "" }, tale?.title.orEmpty(), before)
+        val order = Story.prompt(child, lender, settings.storyOrders, all.take(40).map { t -> "«${t.title}»" + if (t.begun) " (прочитано ${t.percent}%)" else if (t.done) " (прочитана)" else "" }, tale?.title.orEmpty(), before, if (settings.storyKeeps) settings.storyMemory else "")
         val splitter = SentenceSplitter()
         val said = StringBuilder()
         fun speak(parts: List<String>) = parts.forEach { part ->
@@ -201,10 +240,10 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
         val call = reply.toolCalls().firstOrNull()
         if (call == null) {
             speaker?.awaitSilence()
-            if (reply.content.isBlank()) { history.removeAt(history.lastIndex); say(Story.AGAIN) } else history += LlmClient.message("assistant", reply.content)
+            if (reply.content.isBlank()) { history.removeAt(history.lastIndex); say(Story.AGAIN) } else { history += LlmClient.message("assistant", reply.content); asks = reply.content.trimEnd().endsWith("?") }
             return Next.Same
         }
-        history.clear()
+        history += LlmClient.message("assistant", reply.content.ifBlank { "Хорошо." })
         return when (call.name) {
             Story.ENOUGH -> { speaker?.awaitSilence(); Next.Over }
             Story.READ -> {
@@ -229,6 +268,6 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
         const val RECALL_MS = 8_000L
         const val ASK_MS = 15 * 60_000L
         const val BEFORE = 3_000
-        const val MEMORY = 16
+        const val MEMORY = 40
     }
 }

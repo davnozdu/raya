@@ -24,6 +24,14 @@ class StoryTest {
         for (said in listOf("почему волк злой", "кто такая баба яга", "почитай мне сказку про дракона", "покажи картинку", "не хватит")) assertNull(said, Story.wish(said))
     }
 
+    @Test fun inAFreeTalkOnlyClearOrdersCount() {
+        for (said in listOf("хорошо", "я устал в садике", "завтра пойдём на горку", "да", "нет", "пока не знаю", "как у тебя дела", "видел волка в зоопарке")) assertNull(said, Story.order(said))
+        for (said in listOf("на сегодня хватит", "ну пока", "продолжим завтра", "спокойной ночи")) assertEquals(said, Wish.ENOUGH, Story.order(said))
+        for (said in listOf("почитай", "давай почитаем", "прочитай сказку")) assertEquals(said, Wish.ON, Story.order(said))
+        assertFalse(Story.reads("видел волка в зоопарке"))
+        assertTrue(Story.prompt(Frost.Child(), Story.Lender.NOBODY, "", emptyList(), "", "", "Кот Барсик").contains("Кот Барсик"))
+    }
+
     @Test fun aTaleIsPickedByItsTitle() {
         val titles = listOf("Лисичка-сестричка и серый волк", "Волк и семеро козлят", "Морозко")
         assertEquals(0, Story.pick("давай про лисичку и волка", titles))

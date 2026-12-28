@@ -227,7 +227,7 @@ class StoryActivity : ComponentActivity() {
     @Composable
     private fun Prepare(v: PhoneTalk.View) {
         Text("Родной голос", color = Palette.Heading, style = MaterialTheme.typography.headlineSmall)
-        Text("Волшебная книга читает ребёнку сказки голосом близкого человека, отвечает на вопросы о них и помнит, где вы остановились. Она говорит, что она книга, и за этого человека не отвечает.", color = Palette.Muted)
+        Text("Волшебная книга читает ребёнку сказки голосом близкого человека, болтает с ним обо всём и помнит, где вы остановились. Она говорит, что она книга, и за этого человека не отвечает.", color = Palette.Muted)
 
         Head("Голос")
         Text("Запись 6–10 секунд спокойной речи в тишине. Берите голос только с согласия того, чей он.", color = Palette.Muted)
@@ -275,6 +275,12 @@ class StoryActivity : ComponentActivity() {
         Entry("Сколько лет", settings.holidayAge) { settings.holidayAge = it }
         Entry("Письмо от близкого: его собственные слова", settings.storyLetter, 3) { settings.storyLetter = it }
         Entry("Указания книге: о чём говорить, чего не касаться", settings.storyOrders, 2) { settings.storyOrders = it }
+        var keeps by remember { mutableStateOf(settings.storyKeeps) }
+        Keys {
+            Key("Помнить, о чём говорили", keeps) { keeps = !keeps; settings.storyKeeps = keeps }
+            if (settings.storyMemory.isNotEmpty()) Key("Забыть всё") { settings.storyMemory = ""; keeps = false; settings.storyKeeps = false }
+        }
+        if (keeps) Text(settings.storyMemory.ifEmpty { "После «на сегодня хватит» здесь появятся несколько строк о разговоре. Они хранятся на телефоне и уходят ИИ в следующий раз." }, color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
         Text("Имя, возраст, указания, слова ребёнка и отрывок сказки получает выбранный ИИ. Образец голоса остаётся на телефоне.", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
 
         if (trouble.isNotEmpty()) Text(trouble, color = Palette.Warn)

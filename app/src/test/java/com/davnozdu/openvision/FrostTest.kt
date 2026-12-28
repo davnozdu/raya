@@ -15,7 +15,7 @@ class FrostTest {
     }
 
     @Test fun heIsNobodyOfTheFamily() {
-        for (said in listOf("это ты папа", "ты мой папа", "папа, привет", "а ты мама"))
+        for (said in listOf("это ты папа", "ты мой папа", "папа, привет", "папа как дела", "пап, я скучаю", "а ты мама"))
             assertTrue(said, Frost.fixed(said)!!.startsWith("Нет, я Дед Мороз"))
     }
 

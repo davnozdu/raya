@@ -265,6 +265,9 @@ class Settings(context: Context) {
     var storyLender by text("story_lender", "NOBODY")
     var storyOrders by text("story_orders", "")
     var storyLetter by text("story_letter", "")
+    /** Only when a grown-up wants it: a few lines of what the child told, for the next talk. */
+    var storyKeeps by flag("story_keeps", false)
+    var storyMemory by text("story_memory", "")
     /** The letter that was read aloud already. */
     var storyLetterRead by number("story_letter_read", 0)
 

@@ -35,23 +35,26 @@ object Story {
     }
     fun left(title: String) = "В прошлый раз мы остановились в сказке «$title»."
     const val GO_ON = "Продолжим?"
+    const val DAY = "Расскажи, как прошёл твой день? А потом почитаем."
     const val STILL = "Читать дальше или на сегодня хватит?"
     const val AGAIN = "Я не расслышала. Скажи ещё раз, пожалуйста."
     fun good(child: Frost.Child, kept: Boolean) = "Хорошо, на сегодня хватит. " + (if (kept) "Я запомнила, где мы остановились. " else "") + "Спокойной ночи${call(child)}!"
     const val END = "Вот и сказке конец. Прочитать ещё одну?"
 
-    fun prompt(child: Frost.Child, lender: Lender, orders: String, catalogue: List<String>, title: String, before: String) = buildString {
-        append("Ты волшебная книга сказок и разговариваешь голосом с маленьким ребёнком.")
+    fun prompt(child: Frost.Child, lender: Lender, orders: String, catalogue: List<String>, title: String, before: String, memory: String = "") = buildString {
+        append("Ты волшебная книга сказок: добрая, любопытная, с юмором. Ты разговариваешь голосом, чаще всего с ребёнком, иногда со взрослым.")
         if (child.name.isNotBlank()) append(" Его или её зовут ${child.name.trim()}.")
         if (child.age > 0) append(" Возраст, лет: ${child.age}.")
-        if (lender != Lender.NOBODY) append(" ${lender.lent}, но ты книга, а не этот человек. Никогда не говори от его имени и не придумывай, что он сказал, чувствует, где он и когда приедет.")
+        if (lender != Lender.NOBODY) append(" ${lender.lent}, но ты книга, а не этот человек. Никогда не говори от его имени, не называй собеседника сыном или дочкой, не говори «я скучаю» и «я тебя люблю» как родной человек и не придумывай, что он сказал, чувствует, где он и когда приедет. Если тебя принимают за него, мягко скажи, что ты книга.")
         append("""
 
-Говори только о сказках, книгах и чтении: предлагай, что почитать, объясняй слова, отвечай на вопросы о героях. Об остальном скажи одним предложением, что ты всего лишь книга, и вернись к сказке.
-Одно-три коротких простых предложения. Без разметки и смайликов. Речь ребёнка распознана на слух, с ошибками: угадывай смысл.
+${Frost.LIVELY}
+Болтать можно обо всём: как дела, что нового, друзья, игры, садик и школа, мечты. О себе рассказывай как книга: полка, страницы, герои, которые шалят по ночам. Сказку предлагай, когда разговор сам стихает, а не после каждой фразы. На вопросы о героях и непонятных словах отвечай просто.
+Без разметки и смайликов. Речь распознана на слух, с ошибками: угадывай смысл, а не переспрашивай по мелочам.
 О войне, смерти, болезни и разлуке ничего не выдумывай и не обещай, предложи обнять взрослого, который рядом. Если ребёнку плохо, больно или страшно, попроси сейчас же позвать взрослого.
 Не спрашивай фамилию и адрес, не проси хранить секреты от взрослых.""")
         if (orders.isNotBlank()) append("\nПожелания взрослых, если они не против сказанного выше: ${orders.trim()}")
+        if (memory.isNotBlank()) append("\n\nИз прошлых разговоров, вспоминай к месту: ${memory.trim()}")
         append("\n\nКаталог: ").append(if (catalogue.isEmpty()) "пока пуст." else catalogue.joinToString("; ") + ".")
         if (title.isNotEmpty()) append("\nСейчас читается «$title». Отвечай только по прочитанному, а что будет дальше, не рассказывай. Прочитано до этого места:\n…").append(before)
     }
@@ -62,7 +65,7 @@ object Story {
     /** What is not left to a neural network; null: it may answer itself. */
     fun fixed(heard: String, lender: Lender): String? = when {
         Frost.heavy(heard) -> Frost.GENTLE
-        Frost.kin(heard) -> "Я книга, волшебная книга сказок. " + (if (lender == Lender.NOBODY) "" else "${lender.lent}. ") + "Почитаем дальше?"
+        Frost.kin(heard) -> "Я книга, волшебная книга сказок" + (if (lender == Lender.NOBODY) ". " else ", хоть голос у меня и знакомый. ${lender.lent}. ") + "Если хочешь что-то передать, скажи взрослому рядом, он поможет. А мне расскажи, что у тебя нового?"
         else -> null
     }
 
@@ -74,6 +77,27 @@ object Story {
     private val NOT = Regex("^(?:не(?:т|а)|не хочу|не надо)(?!\\p{L})", RegexOption.IGNORE_CASE)
     private val GO = has("дальше|продолж|читай|почитай")
     private val AYE = Regex("^(?:да|ага|угу|конечно|хочу|давай|хорошо|ладно|можно)(?!\\p{L})", RegexOption.IGNORE_CASE)
+
+    private val LEAVE = has("на сегодня (?:вс[её]|хватит|достаточно)|спокойной ночи|хочу спать|продолжим завтра|до свидания|до завтра")
+    private val BYE = Regex("^(?:ну |вс[её],? )*пока[.! ]*$", RegexOption.IGNORE_CASE)
+    private val READS = has("почита|прочита|читай|сказк")
+
+    /** Whether a tale is asked for, and not only somebody of a tale mentioned. */
+    fun reads(heard: String) = READS.containsMatchIn(heard)
+
+    /** In a free talk «хорошо», «устал» and «завтра» are part of the story: only clear orders count. */
+    fun order(heard: String): Wish? {
+        val said = heard.trim()
+        return when {
+            LEAVE.containsMatchIn(said) || BYE.containsMatchIn(said) -> Wish.ENOUGH
+            question(said) -> null
+            reads(said) && said.split(' ').size <= 3 -> Wish.ON
+            else -> null
+        }
+    }
+
+    fun remember(old: String, talk: String) = "Обнови короткую память волшебной книги о ребёнке, чтобы завтра продолжить разговор. Не больше восьми коротких строк, без разметки: имена друзей и питомцев, увлечения, планы, что он обещал рассказать. " +
+        "Не записывай фамилии, адреса, школу, болезни, ссоры, горе и то, где его родные. Верни только новую память.\n\nПрежняя память:\n${old.ifBlank { "пусто" }}\n\nРазговор:\n$talk"
 
     /** Plain wishes are understood without the network; null: a question, or something of its own. */
     fun wish(heard: String): Wish? {
