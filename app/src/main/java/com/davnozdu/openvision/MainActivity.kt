@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
             },
             ::register, { glassesPermission.launch(Permission.CAMERA) }, { AssistantService.meeting(this) }, { soundPermission.launch(Permission.MICROPHONE) }, { AssistantService.onAir(this) }, { AssistantService.dictate(this) },
             { startActivity(Intent(this, ScoutActivity::class.java)) },
-            { startActivity(Intent(this, HolidayActivity::class.java)) })
+            { startActivity(Intent(this, HolidayActivity::class.java)) }, { startActivity(Intent(this, StoryActivity::class.java)) })
         if (savedInstanceState == null && isVoiceInvocationsIntent(intent)) called()
         setContent {
             AppTheme {

@@ -30,7 +30,10 @@ class Speaker(scope: CoroutineScope, models: SpeechModels) {
     var speed = 1f
     val loudness = Loudness()
 
-    private class Phrase(val generation: Int, val text: String?, val pcm: ShortArray? = null)
+    private class Phrase(val generation: Int, val text: String?, val pcm: ShortArray? = null, val begins: (() -> Unit)? = null)
+
+    /** Another voice than the built-in one; where it gives nothing, the built-in one speaks. */
+    @Volatile var other: (suspend (String) -> ShortArray?)? = null
 
     private val generation = AtomicInteger()
     private val waiting = MutableStateFlow(0)
@@ -71,11 +74,11 @@ class Speaker(scope: CoroutineScope, models: SpeechModels) {
             var engine: NativeTts? = null
             try {
                 for (phrase in texts) {
-                    val pcm = if (phrase.generation != generation.get()) ShortArray(0) else phrase.pcm ?: try {
+                    val pcm = if (phrase.generation != generation.get()) ShortArray(0) else phrase.pcm ?: other?.invoke(phrase.text!!)?.let(loudness::apply) ?: if (phrase.generation != generation.get()) ShortArray(0) else try {
                         val tts = engine ?: NativeTts(models.tts, 2).also { engine = it }
                         loudness.apply(tts.synthesize(phrase.text!!, voice, speed))
                     } catch (e: IllegalStateException) { Log.e(TAG, "synthesis failed", e); ShortArray(0) }
-                    sounds.send(Phrase(phrase.generation, null, pcm))
+                    sounds.send(Phrase(phrase.generation, null, pcm, phrase.begins))
                 }
             } finally { engine?.close(); sounds.close() }
         }
@@ -101,6 +104,7 @@ class Speaker(scope: CoroutineScope, models: SpeechModels) {
         track.play()
         Pace.opening("tone sounds")
         Pace.step("first sound")
+        sound.begins?.invoke()
         var at = 0
         var again = true
         while (at < pcm.size) {
@@ -128,7 +132,8 @@ class Speaker(scope: CoroutineScope, models: SpeechModels) {
 
     private fun empty(track: AudioTrack) { track.pause(); track.flush(); written = 0 }
 
-    fun say(text: String) = enqueue(Phrase(generation.get(), text))
+    /** [begins] is called when this phrase really starts to sound. */
+    fun say(text: String, begins: (() -> Unit)? = null) = enqueue(Phrase(generation.get(), text, begins = begins))
 
     /** Short rising tones: «слушаю». */
     fun chime() = enqueue(Phrase(generation.get(), null, CHIME))
@@ -152,7 +157,10 @@ class Speaker(scope: CoroutineScope, models: SpeechModels) {
 
     fun stop() { generation.incrementAndGet() }
 
-    suspend fun awaitSilence() { waiting.first { it == 0 } }
+    suspend fun awaitSilence() = awaitRoom(0)
+
+    /** For a long text: until no more than [left] phrases are still to be said. */
+    suspend fun awaitRoom(left: Int) { waiting.first { it <= left } }
 
     fun close() { stop(); texts.close() }
 

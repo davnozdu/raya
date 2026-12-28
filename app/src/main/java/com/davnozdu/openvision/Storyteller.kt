@@ -1,0 +1,234 @@
+package com.davnozdu.openvision
+
+import android.content.Context
+import android.os.SystemClock
+import android.util.Log
+import com.davnozdu.openvision.llm.LlmClient
+import com.davnozdu.openvision.speech.Skaz
+import com.davnozdu.openvision.speech.Speaker
+import com.davnozdu.openvision.text.Frost
+import com.davnozdu.openvision.text.SentenceSplitter
+import com.davnozdu.openvision.text.SpeechText
+import com.davnozdu.openvision.text.Story
+import com.davnozdu.openvision.text.Story.Wish
+import java.io.File
+import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONException
+import org.json.JSONObject
+
+/** The magic book: offers tales of the catalogue, reads them with a voice of Skaz, listens when it is touched, and knows tomorrow where it stopped. */
+class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) : PhoneTalk(context, scope, settings) {
+    val tales = Tales(File(context.filesDir, "tales"))
+    val skaz = Skaz(context)
+
+    private val history = mutableListOf<JSONObject>()
+    private var reading: Tales.Tale? = null
+    /** The letter that sounds now. */
+    @Volatile private var place = -1
+    /** The voice of Skaz has answered in this talk. Once it fails, the built-in one stays: two voices in turn would frighten. */
+    @Volatile private var lent = false
+    private val lender get() = Story.Lender.entries.firstOrNull { it.name == settings.storyLender } ?: Story.Lender.NOBODY
+
+    override val quiet = "Сейчас я тебя плохо понимаю. Позови, пожалуйста, взрослого."
+
+    override suspend fun dress(speaker: Speaker) {
+        // Ксения, when there is no other.
+        speaker.voice = 2
+        speaker.speed = .95f
+        val voice = settings.storyVoice
+        if (!lent) { speaker.other = null; return }
+        speaker.other = { text -> if (!lent) null else skaz.say(text, voice).also { if (it == null && skaz.refused) { lent = false; view.update { v -> v.copy(trouble = "«Сказ» не ответил, дальше читает голос «Раи».") } } } }
+    }
+
+    override fun broken() {
+        reading?.let { if (place >= 0) tales.mark(it.id, place) }
+        place = -1
+        skaz.stop()
+    }
+    override fun close() { super.close(); skaz.close() }
+
+    fun begin() = lead {
+        reading = null
+        history.clear()
+        // The first phrase of a voice takes seconds; it also shows whether the voice is there at all.
+        lent = settings.storyVoice.isNotEmpty() && skaz.say("Здравствуй!", settings.storyVoice, WARM_MS) != null
+        dress(speaker!!)
+        if (!lent && settings.storyVoice.isNotEmpty()) view.update { it.copy(trouble = "«Сказ» не ответил, читает голос «Раи».") }
+        say(Story.hello(child, lender, lent))
+        val letter = settings.storyLetter.trim()
+        if (letter.isNotEmpty() && settings.storyLetterRead != letter.hashCode()) { say(Story.letter(if (lent) lender else Story.Lender.NOBODY, letter)); settings.storyLetterRead = letter.hashCode() }
+        val open = tales.open()
+        if (open == null) say(Story.offer(tales.all().sortedBy { it.read }.map { it.title })) else say(recall(open) + " " + Story.GO_ON)
+        choose(open)
+    }
+
+    /** The screen was touched: the book falls silent and listens. */
+    fun touched() = lead {
+        val tale = reading?.let { r -> tales.all().firstOrNull { it.id == r.id } }
+        if (tale == null) { choose(tales.open()); return@lead }
+        view.update { it.copy(title = tale.title) }
+        val heard = listen(7_000)
+        when (if (heard == null) Wish.ON else Story.wish(heard)) {
+            Wish.ON, Wish.YES -> read(tale)
+            Wish.ENOUGH -> goodnight()
+            Wish.OTHER, Wish.NO -> other()
+            null -> follow(answer(heard!!, tale)) { read(tale) }
+        }
+    }
+
+    /** For a grown-up who tries the voice. */
+    fun sample() = lead {
+        lent = settings.storyVoice.isNotEmpty() && skaz.say("Проба.", settings.storyVoice, WARM_MS) != null
+        dress(speaker!!)
+        if (!lent) { view.update { it.copy(step = Step.IDLE, trouble = "«Сказ» этим голосом не ответил.") }; return@lead }
+        say("В некотором царстве, в некотором государстве жила-была девочка, и были у неё серебряные коньки.")
+        step(Step.IDLE)
+    }
+
+    /** A tale is written beforehand and lies in the catalogue. */
+    suspend fun make(about: String): Tales.Tale {
+        val text = settings.client(false).reply(listOf(LlmClient.message("user", Frost.tale(child, about))), null) {}.content.trim()
+        if (text.length < 200) throw IOException("ИИ не прислал сказку")
+        return tales.add(text.lineSequence().first().trim('#', '*', ' ', '«', '»', '.'), text.substringAfter('\n'))
+    }
+
+    private sealed interface Next { data object Same : Next; data object Over : Next; data object Wait : Next; class Read(val tale: Tales.Tale) : Next }
+
+    private suspend fun follow(next: Next, same: suspend () -> Unit) = when (next) { Next.Same -> same(); Next.Over -> goodnight(); Next.Wait -> step(Step.WAITING); is Next.Read -> read(next.tale) }
+
+    private suspend fun other() {
+        val now = reading?.id
+        reading = null
+        say(Story.offer(tales.all().filter { it.id != now }.sortedBy { it.read }.map { it.title }))
+        choose(null)
+    }
+
+    /** [offered]: what «да» means. */
+    private suspend fun choose(offered: Tales.Tale?) {
+        var one = offered
+        var silent = 0
+        while (true) {
+            val heard = listen()
+            if (heard == null) { if (++silent > 1) { step(Step.WAITING); return }; say(Story.AGAIN); continue }
+            silent = 0
+            val all = tales.all()
+            val wish = Story.wish(heard)
+            val named = if (Story.question(heard)) null else Story.pick(heard, all.map { it.title })
+            if (named != null && wish != Wish.ENOUGH) return read(all[named])
+            when (wish) {
+                Wish.ENOUGH -> return goodnight()
+                Wish.OTHER, Wish.NO -> { val not = one?.id; one = null; say(Story.offer(all.filter { it.id != not }.sortedBy { it.read }.map { it.title })) }
+                Wish.ON, Wish.YES -> { val tale = one ?: all.singleOrNull(); if (tale != null) return read(tale); say(Story.offer(all.map { it.title })) }
+                null -> when (val next = answer(heard, null)) { Next.Same -> {}; Next.Over -> return goodnight(); Next.Wait -> return step(Step.WAITING); is Next.Read -> return read(next.tale) }
+            }
+        }
+    }
+
+    private suspend fun read(tale: Tales.Tale) {
+        reading = tale
+        val text = tales.text(tale.id)
+        var from = if (tale.at >= text.length) 0 else tale.at
+        view.update { it.copy(step = Step.TALE, title = tale.title, said = "") }
+        if (from == 0) speaker?.say(SpeechText.prepare(tale.title + "."))
+        val began = SystemClock.elapsedRealtime()
+        while (from < text.length) {
+            val start = from
+            from = Story.piece(text, start)
+            speaker?.say(SpeechText.prepare(text.substring(start, from))) { place = start }
+            // One sounds, one is ready, one is being made.
+            speaker?.awaitRoom(2)
+            if (SystemClock.elapsedRealtime() - began > ASK_MS && from < text.length) {
+                // The child may have fallen asleep: then nobody answers, and the place is kept.
+                speaker?.awaitSilence()
+                tales.mark(tale.id, from)
+                place = -1
+                say(Story.STILL)
+                val heard = listen() ?: return step(Step.WAITING)
+                val now = tale.copy(at = from)
+                return when (Story.wish(heard)) {
+                    Wish.ON, Wish.YES -> read(now)
+                    Wish.ENOUGH, Wish.NO -> goodnight()
+                    Wish.OTHER -> other()
+                    null -> follow(answer(heard, now)) { read(now) }
+                }
+            }
+        }
+        speaker?.awaitSilence()
+        place = -1
+        reading = null
+        tales.mark(tale.id, text.length)
+        view.update { it.copy(title = "") }
+        say(Story.END)
+        choose(null)
+    }
+
+    private suspend fun goodnight() {
+        say(Story.good(child, reading != null || tales.open() != null))
+        reading = null
+        view.value = View()
+    }
+
+    private suspend fun recall(tale: Tales.Tale): String {
+        val before = tales.text(tale.id).take(tale.at).takeLast(BEFORE)
+        val what = try { withTimeoutOrNull(RECALL_MS) { settings.client(false).reply(listOf(LlmClient.message("user", Story.recap(tale.title, before))), null) {}.content.trim() } }
+            catch (e: IOException) { Log.i(TAG, "no recap", e); null } catch (e: JSONException) { null }
+        return (Story.left(tale.title) + " " + what.orEmpty()).trim()
+    }
+
+    private suspend fun answer(heard: String, tale: Tales.Tale?): Next {
+        // After such a question the tale does not simply go on.
+        Story.fixed(heard, lender)?.let { say(it); return if (Frost.heavy(heard)) Next.Wait else Next.Same }
+        step(Step.THINKING)
+        val all = tales.all()
+        history += LlmClient.message("user", heard)
+        while (history.size > MEMORY) history.removeAt(0)
+        val before = tale?.let { tales.text(it.id).take(it.at).takeLast(BEFORE) }.orEmpty()
+        val order = Story.prompt(child, lender, settings.storyOrders, all.take(40).map { t -> "«${t.title}»" + if (t.begun) " (прочитано ${t.percent}%)" else if (t.done) " (прочитана)" else "" }, tale?.title.orEmpty(), before)
+        val splitter = SentenceSplitter()
+        val said = StringBuilder()
+        fun speak(parts: List<String>) = parts.forEach { part ->
+            said.append(part).append(' ')
+            view.update { it.copy(step = Step.SPEAKING, said = said.toString().trim()) }
+            speaker?.say(SpeechText.prepare(part))
+        }
+        val reply = settings.client(false).reply(listOf(LlmClient.message("system", order)) + history, Story.TOOLS) { speak(splitter.feed(it)) }
+        speak(splitter.finish())
+        val call = reply.toolCalls().firstOrNull()
+        if (call == null) {
+            speaker?.awaitSilence()
+            if (reply.content.isBlank()) { history.removeAt(history.lastIndex); say(Story.AGAIN) } else history += LlmClient.message("assistant", reply.content)
+            return Next.Same
+        }
+        history.clear()
+        return when (call.name) {
+            Story.ENOUGH -> { speaker?.awaitSilence(); Next.Over }
+            Story.READ -> {
+                speaker?.awaitSilence()
+                val title = call.arguments.optString("title")
+                (all.firstOrNull { it.title.equals(title.trim('«', '»', ' '), ignoreCase = true) } ?: Story.pick(title, all.map { it.title })?.let { all[it] })?.let { Next.Read(it) } ?: run { say(Story.offer(all.map { it.title })); Next.Same }
+            }
+            // It is written while the book speaks.
+            Story.MAKE -> Next.Read(coroutineScope {
+                val made = async { make(call.arguments.optString("about")) }
+                say("Хорошо, такая сказка у меня сейчас появится. Ложись поудобнее.")
+                step(Step.THINKING)
+                made.await()
+            })
+            else -> Next.Same
+        }
+    }
+
+    private companion object {
+        const val TAG = "Storyteller"
+        const val WARM_MS = 40_000L
+        const val RECALL_MS = 8_000L
+        const val ASK_MS = 15 * 60_000L
+        const val BEFORE = 3_000
+        const val MEMORY = 16
+    }
+}

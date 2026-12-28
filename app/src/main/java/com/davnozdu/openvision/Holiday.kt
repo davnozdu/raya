@@ -1,51 +1,29 @@
 package com.davnozdu.openvision
 
 import android.content.Context
-import android.media.AudioAttributes
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
-import android.media.MediaPlayer
-import android.util.Log
 import com.davnozdu.openvision.llm.LlmClient
-import com.davnozdu.openvision.speech.Once
 import com.davnozdu.openvision.speech.Speaker
-import com.davnozdu.openvision.speech.SpeechModels
 import com.davnozdu.openvision.text.Frost
 import com.davnozdu.openvision.text.SentenceSplitter
 import com.davnozdu.openvision.text.SpeechText
 import java.io.File
 import java.io.IOException
-import kotlin.coroutines.resume
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
-import org.json.JSONException
 import org.json.JSONObject
 
-/** A child talks with Father Frost over the phone's own microphone and speaker. Nothing of the talk is kept, and none of the phone's commands are within reach. */
-class Holiday(private val context: Context, private val scope: CoroutineScope, private val settings: Settings) {
-    enum class Step { IDLE, SPEAKING, LISTENING, THINKING, WAITING, TALE }
-    /** [tale]: ready to be handed over to the reading program. */
-    data class View(val step: Step = Step.IDLE, val said: String = "", val trouble: String = "", val tale: String = "")
-
-    val view = MutableStateFlow(View())
+/** A child talks with Father Frost over the phone's own microphone and speaker. */
+class Holiday(context: Context, scope: CoroutineScope, settings: Settings) : PhoneTalk(context, scope, settings) {
     /** A real recording of somebody of the family. */
     val message = File(context.filesDir, "holiday/message")
 
-    private val models = SpeechModels(context)
-    private var speaker: Speaker? = null
-    private var talk: Job? = null
     private val history = mutableListOf<JSONObject>()
-    private val child get() = Frost.Child(settings.holidayName, settings.holidayAge.toIntOrNull() ?: 0, settings.holidayLikes)
+
+    override val quiet = Frost.NO_NET
+    /** Айдар, a little slower than usual. */
+    override suspend fun dress(speaker: Speaker) { speaker.voice = 0; speaker.speed = .92f }
 
     fun begin() = lead {
         history.clear()
@@ -75,53 +53,6 @@ class Holiday(private val context: Context, private val scope: CoroutineScope, p
         speaker?.awaitSilence()
         step(Step.IDLE)
     }
-
-    fun handedOver() { view.value = View() }
-    fun stop() { talk?.cancel(); speaker?.stop(); if (view.value.tale.isEmpty()) view.value = View() }
-    fun close() { stop(); speaker?.close(); speaker = null }
-
-    private fun step(step: Step) = view.update { it.copy(step = step) }
-
-    private fun lead(turn: suspend () -> Unit) {
-        val before = talk
-        speaker?.stop()
-        talk = scope.launch {
-            before?.cancelAndJoin()
-            view.value = View()
-            try {
-                if (speaker == null) {
-                    withContext(Dispatchers.IO) { models.unpack() }
-                    speaker = Speaker(scope, models).apply { voice = VOICE; speed = SPEED }
-                }
-                speaker?.outlet = aloud()
-                turn()
-            } catch (e: CancellationException) { throw e
-            } catch (e: IOException) { failed(e) } catch (e: JSONException) { failed(e) } catch (e: IllegalStateException) { failed(e) }
-        }
-    }
-
-    private suspend fun failed(e: Exception) {
-        Log.w(TAG, "the talk broke off", e)
-        view.update { it.copy(trouble = e.message ?: "Нет связи с ИИ") }
-        say(Frost.NO_NET)
-        step(Step.WAITING)
-    }
-
-    /** The glasses may be connected and lie somewhere: the child hears the phone itself. */
-    private fun aloud(): AudioDeviceInfo? {
-        val all = context.getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        if (all.none { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP && Headphones.glasses(it.productName) }) return null
-        return all.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-    }
-
-    private suspend fun say(text: String) {
-        view.update { it.copy(step = Step.SPEAKING, said = text) }
-        speaker?.say(SpeechText.prepare(text))
-        speaker?.awaitSilence()
-    }
-
-    /** Children think before they speak: longer than for a grown-up. */
-    private suspend fun listen() = Once(context, settings).hear("", onReady = {}, phone = true, ms = LISTEN_MS, enough = { false })?.trim()?.ifEmpty { null }
 
     private suspend fun converse() {
         var silent = 0
@@ -175,35 +106,13 @@ class Holiday(private val context: Context, private val scope: CoroutineScope, p
     /** The family's own tale when it is the one that was asked for, or when there is no network. */
     private suspend fun compose(about: String): String {
         val own = settings.holidayTale.trim()
-        if (own.isNotEmpty() && Frost.same(about, own.lineSequence().first())) return own
+        if (own.isNotEmpty() && Frost.shared(about, own.lineSequence().first()) > 0) return own
         return try {
             settings.client(false).reply(listOf(LlmClient.message("user", Frost.tale(child, about))), null) {}.content.trim().ifEmpty { throw IOException("ИИ не прислал сказку") }
         } catch (e: IOException) { own.ifEmpty { throw e } }
     }
 
-    private suspend fun play(file: File) {
-        val player = MediaPlayer()
-        try {
-            withContext(Dispatchers.IO) {
-                player.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                player.setDataSource(file.path)
-                player.prepare()
-            }
-            speaker?.outlet?.let { player.preferredDevice = it }
-            suspendCancellableCoroutine<Unit> { done ->
-                player.setOnCompletionListener { if (done.isActive) done.resume(Unit) }
-                player.setOnErrorListener { _, _, _ -> if (done.isActive) done.resume(Unit); true }
-                player.start()
-            }
-        } catch (e: IOException) { Log.w(TAG, "the recording does not play", e) } finally { player.release() }
-    }
-
     private companion object {
-        const val TAG = "Holiday"
-        /** Айдар, a little slower than usual. */
-        const val VOICE = 0
-        const val SPEED = .92f
-        const val LISTEN_MS = 12_000L
         const val MEMORY = 24
     }
 }

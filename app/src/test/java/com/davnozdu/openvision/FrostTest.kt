@@ -32,9 +32,9 @@ class FrostTest {
     }
 
     @Test fun theFamilysOwnTaleIsKnownByItsTitle() {
-        assertTrue(Frost.same("про лисичку и волка", "Лисичка-сестричка и серый волк"))
-        assertFalse(Frost.same("сказку про машинку", "Сказка о рыбаке и рыбке"))
-        assertFalse(Frost.same("", "Колобок"))
+        assertTrue(Frost.shared("про лисичку и волка", "Лисичка-сестричка и серый волк") > 0)
+        assertEquals(0, Frost.shared("сказку про машинку", "Сказка о рыбаке и рыбке"))
+        assertEquals(0, Frost.shared("", "Колобок"))
     }
 
     @Test fun theTaleIsAnOrderOfItsOwn() {

@@ -44,10 +44,10 @@ object Frost {
         "Если это известная народная сказка, перескажи её своими словами. Около 700 слов, короткие предложения, без страшного, без войны и без потерянных родителей, спокойный конец, в котором все засыпают. " +
         "Первая строка: только название. Дальше сплошной текст без разметки."
 
-    /** Whether the tale that is asked for is the one with this title: a long word of the title is heard in the wish. */
-    fun same(about: String, title: String): Boolean {
-        fun words(text: String) = Regex("\\p{L}{4,}").findAll(text.lowercase()).map { it.value.take(5) }.filter { !it.startsWith("сказк") }.toSet()
-        return words(about).any { it in words(title) }
+    /** How many long words the wish and the title have in common; endings do not count. */
+    fun shared(wish: String, title: String): Int {
+        fun words(text: String) = Regex("\\p{L}{4,}").findAll(text.lowercase().replace('ё', 'е')).map { it.value.take(4) }.filter { it != "сказ" }.toSet()
+        return words(wish).intersect(words(title)).size
     }
 
     private fun word(any: String) = Regex("(?<!\\p{L})(?:$any)", RegexOption.IGNORE_CASE)
@@ -56,10 +56,16 @@ object Frost {
         Regex("(?<!\\p{L})(?:верн|приед|прид[её]т|жив(?:ой|ая|а)?(?!\\p{L})|где)\\p{L}*.{0,30}(?<!\\p{L})(?:пап|мам)", RegexOption.IGNORE_CASE))
     private val TAKEN = Regex("(?<!\\p{L})ты.{0,6}(?<!\\p{L})(?:мой |моя )?(?:пап|мам)(?:а|очка|уля)(?!\\p{L})|^(?:пап|мам)(?:а|очка|уля)[,!?. ]*(?:$|привет|здравствуй|это ты)", RegexOption.IGNORE_CASE)
 
+    const val GENTLE = "Это очень важный вопрос, и я не стану придумывать ответ. Обними взрослого, который сейчас рядом, и спроси его. А я тут, с тобой."
+    /** Of war, death and when somebody comes back. */
+    fun heavy(heard: String) = HEAVY.any { it.containsMatchIn(heard) }
+    /** The child takes the one who speaks for its father or mother. */
+    fun kin(heard: String) = TAKEN.containsMatchIn(heard)
+
     /** What must not be left to a neural network is answered by words written beforehand; null: it may answer itself. */
     fun fixed(heard: String): String? = when {
-        HEAVY.any { it.containsMatchIn(heard) } -> "Это очень важный вопрос, и я не стану придумывать ответ. Обними взрослого, который сейчас рядом, и спроси его. А я тут, с тобой."
-        TAKEN.containsMatchIn(heard) -> "Нет, я Дед Мороз! А твои родные очень тебя любят. Хочешь поговорить ещё или послушать сказку?"
+        heavy(heard) -> GENTLE
+        kin(heard) -> "Нет, я Дед Мороз! А твои родные очень тебя любят. Хочешь поговорить ещё или послушать сказку?"
         else -> null
     }
 }

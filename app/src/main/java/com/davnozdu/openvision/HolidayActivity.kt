@@ -14,25 +14,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,17 +31,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.davnozdu.openvision.text.Frost
+import com.davnozdu.openvision.speech.Skaz
 import com.davnozdu.openvision.ui.AppTheme
+import com.davnozdu.openvision.ui.Dial
+import com.davnozdu.openvision.ui.Entry
+import com.davnozdu.openvision.ui.Go
+import com.davnozdu.openvision.ui.Key
+import com.davnozdu.openvision.ui.Keys
 import com.davnozdu.openvision.ui.Palette
 import java.io.File
 import java.io.IOException
@@ -135,20 +129,15 @@ class HolidayActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Talk(v: Holiday.View) {
+    private fun Talk(v: PhoneTalk.View) {
         val title = when (v.step) {
-            Holiday.Step.LISTENING -> "Говори, я слушаю"
-            Holiday.Step.THINKING -> "Дед Мороз думает"
-            Holiday.Step.WAITING -> "Нажми и говори"
-            Holiday.Step.TALE -> "Сказка"
+            PhoneTalk.Step.LISTENING -> "Говори, я слушаю"
+            PhoneTalk.Step.THINKING -> "Дед Мороз думает"
+            PhoneTalk.Step.WAITING -> "Нажми и говори"
+            PhoneTalk.Step.TALE -> "Сказка"
             else -> "Дед Мороз"
         }
-        Box(Modifier.fillMaxWidth().padding(vertical = 32.dp), Alignment.Center) {
-            Box(Modifier.size(240.dp).clip(CircleShape).background(if (v.step == Holiday.Step.LISTENING || v.step == Holiday.Step.WAITING) Palette.Deep else Palette.Card).border(3.dp, Palette.Accent, CircleShape)
-                .clickable(v.step == Holiday.Step.WAITING, role = Role.Button) { holiday.again() }, Alignment.Center) {
-                Text(title, Modifier.padding(20.dp), Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.headlineSmall)
-            }
-        }
+        Dial(title, v.step == PhoneTalk.Step.LISTENING || v.step == PhoneTalk.Step.WAITING, v.step == PhoneTalk.Step.WAITING) { holiday.again() }
         if (v.said.isNotEmpty()) Text(v.said, Modifier.fillMaxWidth(), Palette.Heading, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
         if (v.trouble.isNotEmpty()) Text(v.trouble, color = Palette.Warn)
         Keys {
@@ -162,9 +151,9 @@ class HolidayActivity : ComponentActivity() {
     private fun Prepare() {
         Text("Дед Мороз для ребёнка", color = Palette.Heading, style = MaterialTheme.typography.headlineSmall)
         Text("Ребёнок поговорит с Дедом Морозом, услышит послание от близкого и сказку. Будьте рядом.", color = Palette.Muted)
-        Field("Имя ребёнка", settings.holidayName) { settings.holidayName = it }
-        Field("Сколько лет", settings.holidayAge) { settings.holidayAge = it }
-        Field("Что любит, чему научился (по желанию)", settings.holidayLikes, 2) { settings.holidayLikes = it }
+        Entry("Имя ребёнка", settings.holidayName) { settings.holidayName = it }
+        Entry("Сколько лет", settings.holidayAge) { settings.holidayAge = it }
+        Entry("Что любит, чему научился (по желанию)", settings.holidayLikes, 2) { settings.holidayLikes = it }
         Text("Это и слова ребёнка получит выбранный ИИ. На телефоне разговор не сохраняется.", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
 
         Text("Послание от близкого", color = Color.White, style = MaterialTheme.typography.titleMedium)
@@ -181,31 +170,14 @@ class HolidayActivity : ComponentActivity() {
             for (r in Frost.Reader.entries) Key(r.title, reader == r.name) { reader = r.name; settings.holidayReader = r.name }
             Key("Открыть «Сказ»") { openSkaz() }
         }
-        Field("Своя сказка, первая строка название (по желанию)", settings.holidayTale, 3) { settings.holidayTale = it }
+        Entry("Своя сказка, первая строка название (по желанию)", settings.holidayTale, 3) { settings.holidayTale = it }
 
         if (trouble.isNotEmpty()) Text(trouble, color = Palette.Warn)
-        Box(Modifier.fillMaxWidth().clip(CircleShape).background(Palette.Accent).clickable(role = Role.Button) { start() }.heightIn(min = 60.dp), Alignment.Center) {
-            Text("Начать", color = Palette.Back, style = MaterialTheme.typography.titleMedium)
-        }
-    }
-
-    @Composable
-    private fun Field(label: String, initial: String, lines: Int = 1, onChange: (String) -> Unit) {
-        var value by remember { mutableStateOf(initial) }
-        OutlinedTextField(value, { value = it; onChange(it) }, Modifier.fillMaxWidth(), label = { Text(label) }, shape = RoundedCornerShape(16.dp), singleLine = lines == 1, minLines = lines, maxLines = 8)
-    }
-
-    @Composable
-    private fun Keys(content: @Composable () -> Unit) = FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { content() }
-
-    @Composable
-    private fun Key(title: String, active: Boolean = false, onClick: () -> Unit) = Box(Modifier.clip(CircleShape).background(Palette.Card).border(1.dp, if (active) Palette.Accent else Palette.Line, CircleShape)
-        .clickable(role = Role.Button, onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 16.dp), Alignment.Center) {
-        Text(title, color = if (active) Palette.Accent else Color.White, style = MaterialTheme.typography.labelLarge)
+        Go("Начать") { start() }
     }
 
     private companion object {
         const val TAG = "Holiday"
-        const val SKAZ = "com.davnozdu.supertonic.tts.fork"
+        const val SKAZ = Skaz.PACKAGE
     }
 }

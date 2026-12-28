@@ -260,6 +260,13 @@ class Settings(context: Context) {
     var holidayLikes by text("holiday_likes", "")
     var holidayReader by text("holiday_reader", "ANY")
     var holidayTale by text("holiday_tale", "")
+    /** The magic book, see [Storyteller]: a voice of Skaz by its name, and whose it is. */
+    var storyVoice by text("story_voice", "")
+    var storyLender by text("story_lender", "NOBODY")
+    var storyOrders by text("story_orders", "")
+    var storyLetter by text("story_letter", "")
+    /** The letter that was read aloud already. */
+    var storyLetterRead by number("story_letter_read", 0)
 
     private fun text(name: String, default: String) = Pref({ prefs.getString(name, null)?.ifBlank { null } ?: default }, { prefs.edit().putString(name, it).apply() })
     private fun flag(name: String, default: Boolean) = Pref({ prefs.getBoolean(name, default) }, { prefs.edit().putBoolean(name, it).apply() })
