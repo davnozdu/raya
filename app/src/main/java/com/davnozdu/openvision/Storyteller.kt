@@ -79,13 +79,15 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
         if (tale == null) { choose(tales.open()); return@lead }
         view.update { it.copy(title = tale.title) }
         var heard = listen(7_000)
+        var wish = heard?.let(Story::wish)
         var next: Next = Next.Same
-        // The book has asked something itself: it waits for the answer before it reads on.
-        while (heard != null && Story.wish(heard) == null) {
+        // The book has asked something itself: it waits for the answer before it reads on, and «завтра» in it ends nothing.
+        while (heard != null && wish == null) {
             next = answer(heard, tale)
             heard = if (next == Next.Same && asks) listen(9_000) else null
+            wish = heard?.let(Story::order)
         }
-        when (if (heard == null) null else Story.wish(heard)) {
+        when (wish) {
             Wish.ENOUGH -> goodnight()
             Wish.OTHER, Wish.NO -> other()
             Wish.ON, Wish.YES -> read(tale)
