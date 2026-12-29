@@ -15,6 +15,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -23,11 +25,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.ViewModelProvider
 import com.davnozdu.openvision.ui.AppTheme
 import com.davnozdu.openvision.ui.Icons
+import com.davnozdu.openvision.ui.Keys
 import com.davnozdu.openvision.ui.Palette
 
 /** Incoming text is untrusted data. Never pass it into the voice command or tools pipeline. */
@@ -100,7 +104,6 @@ class AskRayaActivity : ComponentActivity() {
     private fun Ask() {
         val m = model
         var archive by rememberSaveable { mutableStateOf(false) }
-        var options by rememberSaveable { mutableStateOf(false) }
         var showContact by rememberSaveable { mutableStateOf(false) }
         val focus = LocalFocusManager.current
         val scroll = rememberScrollState()
@@ -108,39 +111,54 @@ class AskRayaActivity : ComponentActivity() {
         LaunchedEffect(m.busy) { if (m.busy) { focus.clearFocus(); scroll.animateScrollTo(0) } }
         if (archive) ArchivePanel(m.settings, { archive = false }) { m.source = it; m.contact = "" }
         Column(Modifier.fillMaxSize().background(Palette.Back).systemBarsPadding().imePadding().verticalScroll(scroll).padding(20.dp), Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Спросить Раю", style = MaterialTheme.typography.headlineSmall, color = Palette.Heading)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Спросить Раю", Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, color = Palette.Heading)
+                TextButton(onClick = { archive = true }, enabled = !m.busy) { Text("Архив") }
                 TextButton(onClick = { finish() }) { Text("Закрыть") }
             }
             if (m.ears.isNotEmpty()) Heard(m)
             if (m.busy || m.answer.isNotEmpty()) Answer(m)
             if (m.warning.isNotBlank()) Text(m.warning, color = Palette.Warn)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                TextButton(onClick = { archive = true }, enabled = !m.busy) { Text("Архив") }
-                TextButton(onClick = { options = !options }) { Text("Озвучка") }
-                TextButton(enabled = !m.busy, onClick = { m.privately = !m.privately }) { Text(if (m.privately) "Инкогнито ✓" else "Инкогнито") }
-            }
-            if (m.privately) Text("Вопросы из этого окна не пишутся в архив Раи. Внешний ИИ получит запрос.", color = Palette.Muted)
-            if (options) Options(m)
-            OutlinedTextField(m.source, { m.source = it }, Modifier.fillMaxWidth(), enabled = !m.busy, label = { Text("Письмо или сообщение") }, minLines = 2, maxLines = 6)
-            TextButton(enabled = !m.busy, onClick = ::paste) { Text("Вставить из буфера") }
-            if (!m.privately) {
-                TextButton(onClick = { showContact = !showContact }) { Text(m.contact.ifBlank { "Указать контакт" }) }
-                if (showContact) ContactField(m.contact) { m.contact = it }
-            }
-            Text(if (m.ready) "По нажатию кнопки текст и задание получит ${m.provider.title}." else "Сначала подключите ${m.provider.title} в настройках Раи.", color = Palette.Muted)
-            if (m.source.length > AskModel.MOST) Text("Сократите текст до 24 000 символов.", color = Palette.Warn)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                val can = m.fits && m.source.isNotBlank()
-                OutlinedButton(onClick = { m.ask(AskModel.TRANSLATE + " без комментариев.") }, enabled = can) { Text("Перевести") }
-                OutlinedButton(onClick = { m.ask("Коротко объясни суть. Укажи сроки и что требуется от адресата, если это есть в тексте.") }, enabled = can) { Text("В чём суть?") }
-            }
+            Source(m)
             OutlinedTextField(m.question, { m.deafen(); if (it.length <= AskModel.LONGEST) m.question = it }, Modifier.fillMaxWidth(), enabled = !m.busy,
-                label = { Text("Напишите или скажите вопрос") }, maxLines = 4,
+                label = { Text(if (m.source.isBlank()) "Напишите или скажите вопрос" else "Свой вопрос или что ответить") }, maxLines = 4,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { m.ask() }),
                 trailingIcon = { IconButton({ if (m.ears.isEmpty()) hear() else m.deafen() }, enabled = m.ready && !m.busy) { Icon(Icons.Mic, if (m.ears.isEmpty()) "Спросить голосом" else "Не слушать", tint = Palette.Accent) } })
-            Button(onClick = { m.ask(m.question) }, enabled = m.fits && m.question.isNotBlank() && m.ears.isEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Спросить Раю") }
+            Button(onClick = { m.ask() }, enabled = m.fits && m.question.isNotBlank() && m.ears.isEmpty(), modifier = Modifier.fillMaxWidth()) { Text("Спросить") }
+            Keys {
+                Switched("Читать вслух", m.speak) { m.speak = it }
+                Switched("Инкогнито", m.privately, !m.busy) { m.privately = it }
+                if (!m.privately) Switched(m.contact.ifBlank { "Контакт для архива" }, m.contact.isNotBlank(), !m.busy) { showContact = !showContact }
+            }
+            if (showContact && !m.privately) ContactField(m.contact) { m.contact = it }
+            Text((if (m.speak) "Рая прочитает вслух каждый ответ." else "Вслух Рая ответит, только если спросить голосом.") +
+                (if (m.privately) " В архив ничего не запишется." else ""), color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
+            Text(if (m.ready) "Текст и вопрос получит ${m.provider.title}, когда вы нажмёте кнопку." else "Сначала подключите ${m.provider.title} в настройках Раи.",
+                color = if (m.ready) Palette.Muted else Palette.Warn, style = MaterialTheme.typography.bodySmall)
         }
     }
+
+    /** The text that is asked about, and what is mostly asked of one. Without a text there is only a way to bring one. */
+    @Composable
+    private fun Source(m: AskModel) {
+        if (m.source.isEmpty()) { OutlinedButton(onClick = ::paste, enabled = !m.busy) { Text("Вставить текст из буфера") }; return }
+        OutlinedTextField(m.source, { m.source = it }, Modifier.fillMaxWidth(), enabled = !m.busy, label = { Text("Текст") }, minLines = 2, maxLines = 6)
+        if (m.source.length > AskModel.MOST) Text("Сократите текст до 24 000 символов.", color = Palette.Warn)
+        Keys {
+            val can = m.fits && m.source.isNotBlank() && m.ears.isEmpty()
+            FilledTonalButton(onClick = { m.translate() }, enabled = can) { Text("Перевести") }
+            FilledTonalButton(onClick = { m.gist() }, enabled = can) { Text("В чём суть?") }
+            FilledTonalButton(onClick = { m.reply() }, enabled = can) { Text("Написать ответ") }
+        }
+        Row {
+            TextButton(onClick = { if (m.speaking) m.hush() else m.read(m.source) }, enabled = !m.busy) { Text(if (m.speaking) "Замолчать" else "Прочитать текст") }
+            TextButton(onClick = { m.source = "" }, enabled = !m.busy) { Text("Убрать текст") }
+        }
+    }
+
+    @Composable
+    private fun Switched(title: String, on: Boolean, enabled: Boolean = true, change: (Boolean) -> Unit) =
+        FilterChip(on, { change(!on) }, { Text(title) }, enabled = enabled, leadingIcon = if (on) { { Icon(Icons.Check, null, Modifier.size(18.dp)) } } else null)
 
     @Composable
     private fun Heard(m: AskModel) = Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, Palette.Card) {
@@ -156,27 +174,13 @@ class AskRayaActivity : ComponentActivity() {
 
     @Composable
     private fun Answer(m: AskModel) = Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-        if (m.question.isNotBlank()) Text(m.question, color = Palette.Muted)
+        Text(m.asked, color = Palette.Muted)
         if (m.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (m.answer.isNotEmpty()) SelectionContainer { Text(m.answer, color = Palette.Heading) }
-        if (m.busy) TextButton(onClick = { m.stop() }) { Text("Остановить") }
-        else {
-            if (back != null || replaces) Button(onClick = ::insert, Modifier.fillMaxWidth()) { Text(if (back != null) "Вставить в чат" else "Вставить вместо выделенного") }
-            Row {
-                TextButton(onClick = ::copy) { Text("Копировать") }
-                TextButton(onClick = { m.read(m.answer) }) { Text("Прочитать") }
-                TextButton(onClick = { m.hush() }) { Text("Стоп") }
-            }
-        }
-    }
-
-    @Composable
-    private fun Options(m: AskModel) {
-        Row(verticalAlignment = Alignment.CenterVertically) { Switch(m.speak, { m.speak = it }); Text("  Читать ответы через Сказ") }
-        Row(verticalAlignment = Alignment.CenterVertically) { Switch(m.original, { m.original = it }); Text(if (m.original) "  Ответ на языке оригинала" else "  Ответ на русском") }
+        if (!m.busy && (back != null || replaces)) Button(onClick = ::insert, Modifier.fillMaxWidth()) { Text(if (back != null) "Вставить в чат" else "Вставить вместо выделенного") }
         Row {
-            TextButton(onClick = { m.read(m.source) }, enabled = m.source.isNotBlank()) { Text("Читать оригинал") }
-            TextButton(onClick = { m.hush() }) { Text("Стоп") }
+            if (m.busy) TextButton(onClick = { m.stop() }) { Text("Остановить") } else TextButton(onClick = ::copy) { Text("Копировать") }
+            if (m.speaking) TextButton(onClick = { m.hush() }) { Text("Замолчать") } else if (!m.busy) TextButton(onClick = { m.read(m.answer) }) { Text("Прочитать") }
         }
     }
 

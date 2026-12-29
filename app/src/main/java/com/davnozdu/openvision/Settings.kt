@@ -246,7 +246,6 @@ class Settings(context: Context) {
     /** Of the window of a question alone: a talk is kept as [keepTalks] says. */
     var privateQuestions by flag("private_questions", false)
     var readAnswers by flag("read_answers", false)
-    var originalLanguage by flag("original_language", false)
     var keepTalks by number("keep_talks", 100)
     var keepPictures by flag("keep_pictures", true)
     var autoUpdate by flag("auto_update", true)

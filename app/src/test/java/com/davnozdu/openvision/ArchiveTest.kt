@@ -1,6 +1,7 @@
 package com.davnozdu.openvision
 
 import com.davnozdu.openvision.text.ArchiveQuery
+import com.davnozdu.openvision.text.AskPrompt
 import com.davnozdu.openvision.text.Tongue
 import org.junit.Assert.*
 import org.junit.Test
@@ -45,6 +46,12 @@ class ArchiveTest {
         assertEquals("en", Tongue.of("See you tomorrow."))
         assertEquals("cs", Tongue.of("Ano, v pondeli.", before = "Přijdete zítra?"))
         assertNull(Tongue.of("12:30"))
+    }
+
+    @Test fun aReplySaysWhatItsOwnerWants() {
+        assertTrue(AskPrompt.reply("  приду в пять ").endsWith("Что в нём сказать: приду в пять"))
+        assertEquals(AskPrompt.reply(""), AskPrompt.reply(" \n"))
+        assertFalse("Что в нём сказать" in AskPrompt.reply(""))
     }
 
     @Test fun aLongTalkIsCutToWhatTheServerTakes() {
