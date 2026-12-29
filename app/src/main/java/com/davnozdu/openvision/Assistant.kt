@@ -1260,11 +1260,12 @@ class Assistant(
         if (!theirs.ready(listOf("ru", other)) || !state.value.translating) { theirs.close(); return false }
         ear?.close()
         ear = theirs
-        listenToAll(true) { pcm -> scope.launch { hearing.withLock { heardBy(theirs, pcm) } } }
+        listenToAll(true) { pcm -> scope.launch { val hers = state.value.stage == Stage.SPEAKING; hearing.withLock { heardBy(theirs, pcm, hers) } } }
         return true
     }
 
-    private suspend fun heardBy(theirs: Ear, pcm: ShortArray) {
+    /** [hers]: it was said while she spoke herself, so it is mostly her own voice, and only «стоп» counts. */
+    private suspend fun heardBy(theirs: Ear, pcm: ShortArray, hers: Boolean) {
         if (ear !== theirs) return
         val text = theirs.hear(pcm)
         if (ear !== theirs || !state.value.translating) return
@@ -1274,7 +1275,13 @@ class Assistant(
             theirs.close()
             listenToAll(true, null)
             speak("Клавиатура перестала отвечать. Дальше понимаю только английский и украинский.")
-        } else if (text.any(Char::isLetter)) onUtterance(text, Talk.language(text, foreign))
+        } else if (hers) {
+            if (busy() && VoiceCommand.of(text) == VoiceCommand.STOP) hush()
+        } else if (text.any(Char::isLetter)) {
+            // What was said while the phrase before it was being translated waits for its turn.
+            withTimeoutOrNull(TURN_MS) { while (busy()) delay(100) }
+            if (ear === theirs && state.value.translating && !busy()) onUtterance(text, Talk.language(text, foreign))
+        }
     }
 
     private fun translating(on: Boolean) {
@@ -1800,6 +1807,7 @@ ${if (tools.phone.on) "Просят позвонить: сразу найди н
         private const val CLICK_MS = 4_500L
         private const val EARLY_MS = 6_000L
         private const val TRANSLATOR_MS = 60_000L
+        private const val TURN_MS = 30_000L
         /** So long she may think without a word. */
         private const val SILENCE_MS = 15_000L
         /** What the phone does by itself. */
