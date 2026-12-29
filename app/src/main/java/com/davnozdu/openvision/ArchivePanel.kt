@@ -159,7 +159,7 @@ internal fun ArchivePanel(settings: Settings, close: () -> Unit, use: (String) -
                 text = { Text("Записи за пределами срока будут удалены безвозвратно. Исходные разговоры в истории голосового помощника хранятся отдельно.") },
                 confirmButton = { TextButton(onClick = {
                     scope.launch {
-                        if (n < 0) archive.delete() else { settings.archiveMonths = n; months = n; archive.cloud.schedule() }
+                        if (n < 0) archive.clear() else { settings.archiveMonths = n; months = n; archive.cloud.schedule() }
                         chosen = emptyMap(); refresh++; confirm = null
                     }
                 }) { Text("Подтвердить") } },

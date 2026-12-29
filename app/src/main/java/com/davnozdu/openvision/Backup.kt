@@ -108,6 +108,7 @@ object Backup {
         if (settings.backupKeys) parts["keys.json"] = settings.exportKeys().toString(2).toByteArray()
         parts["notes.json"] = pretty(Notes.format(notes))
         parts["history.json"] = pretty(History.format(History.load(context)))
+        parts["questions.json"] = QueryArchive.get(context).export().toByteArray()
         parts["lessons.json"] = pretty(Lessons.format(Lessons.load(context)))
         parts["reminders.json"] = pretty(Reminders.format(Reminders.load(context)))
         // For people: the same without the app.
@@ -187,6 +188,7 @@ object Backup {
             // All of it is read before anything is changed.
             val notes = Notes.parse(text("notes.json")); val talks = History.parse(text("history.json"))
             val lessons = Lessons.parse(text("lessons.json")); val reminders = Reminders.parse(text("reminders.json"))
+            val questions = JSONArray(text("questions.json"))
             val options = JSONObject(text("settings.json")); val keys = parts["keys.json"]?.let { JSONObject(it.decodeToString()) }
             withContext(Dispatchers.IO) {
                 for ((name, bytes) in parts) if ('/' in name) {
@@ -197,6 +199,7 @@ object Backup {
             Notes.edit(context) { all -> (notes + all).distinctBy { it.at }.sortedByDescending { it.at } }
             Notes.fresh(context)
             History.edit(context) { all -> (talks + all).distinctBy { it.startedAt }.sortedByDescending { it.startedAt } }
+            QueryArchive.get(context).bring(questions)
             Lessons.edit(context) { all -> (lessons + all).distinctBy { it.phrase } }
             val known = Reminders.load(context)
             for (r in reminders) if (r.at > System.currentTimeMillis() && known.none { it.at == r.at && it.text == r.text }) Reminders.add(context, r.at, r.text)

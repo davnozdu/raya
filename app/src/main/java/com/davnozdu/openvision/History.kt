@@ -19,11 +19,21 @@ object History : JsonStore<Conversation>("history.json",
         (all.filter { it.startedAt != conversation.startedAt } + conversation).sortedByDescending { it.startedAt }.take(keep)
     }
 
+    /** The older ones make room; their text stays in the archive, which has a term of its own. */
     suspend fun trim(context: Context, keep: Int) = change(context) { it.take(keep) }
 
-    suspend fun delete(context: Context, startedAt: Long) = change(context) { all -> all.filter { it.startedAt != startedAt } }
+    /** With its text in the archive: whoever deletes a talk wants it gone. */
+    suspend fun delete(context: Context, startedAt: Long) {
+        Forgotten.add(startedAt)
+        change(context) { all -> all.filter { it.startedAt != startedAt } }
+        QueryArchive.get(context).deleteTalk(startedAt)
+    }
 
-    suspend fun clear(context: Context) = change(context) { emptyList() }
+    suspend fun clear(context: Context) {
+        Forgotten.all()
+        change(context) { emptyList() }
+        QueryArchive.get(context).deleteTalk(null)
+    }
 
     /** Pictures go together with their talk. Videos stay in the gallery: they are the owner's own. */
     private suspend fun change(context: Context, change: (List<Conversation>) -> List<Conversation>) {

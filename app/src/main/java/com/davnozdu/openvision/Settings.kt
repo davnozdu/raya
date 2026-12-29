@@ -243,6 +243,7 @@ class Settings(context: Context) {
     fun allow(access: com.davnozdu.openvision.tools.Access, on: Boolean) = prefs.edit().putBoolean(access.word, on).apply()
     /** How many talks the history keeps; 0 keeps none. */
     var archiveMonths by number("archive_months", 0)
+    /** Of the window of a question alone: a talk is kept as [keepTalks] says. */
     var privateQuestions by flag("private_questions", false)
     var readAnswers by flag("read_answers", false)
     var originalLanguage by flag("original_language", false)

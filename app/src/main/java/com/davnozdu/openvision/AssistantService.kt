@@ -62,6 +62,8 @@ class AssistantService : LifecycleService() {
     private var route: AudioRoute? = null
     private var starting = false
     private var listenAtOnce = false
+    /** Called for one talk only, by somebody who keeps her off: she goes when it is over. */
+    private var visiting = false
     /** A picture that was shown before she was on. */
     private var shownFirst: Pair<Photo, String>? = null
     private var wanted = false
@@ -97,7 +99,12 @@ class AssistantService : LifecycleService() {
                 if (brain != null) brain.show(Photo.of(this, uri), about) else { shownFirst = Photo.of(this, uri) to about; if (!starting) { starting = true; begin() } }
             }
             // Called while it is there already: a call is a tap.
-            else -> if (starting) { if (intent?.getBooleanExtra(LISTEN, false) == true) assistant?.call() ?: run { listenAtOnce = true } } else { starting = true; listenAtOnce = intent?.getBooleanExtra(LISTEN, false) == true; begin() }
+            else -> if (starting) { if (intent?.getBooleanExtra(LISTEN, false) == true) assistant?.call() ?: run { listenAtOnce = true } } else {
+                starting = true
+                listenAtOnce = intent?.getBooleanExtra(LISTEN, false) == true
+                visiting = intent?.getBooleanExtra(VISIT, false) == true && !Settings(this).stay
+                begin()
+            }
         }
         return START_NOT_STICKY
     }
@@ -117,7 +124,7 @@ class AssistantService : LifecycleService() {
             return
         }
         Assistant.state.value = AssistantState(stage = Stage.LOADING)
-        Settings(this).stay = true
+        if (!visiting) Settings(this).stay = true
         lifecycleScope.launch {
             val models = SpeechModels(this@AssistantService)
             try {
@@ -166,7 +173,11 @@ class AssistantService : LifecycleService() {
                 }
             }
             brain.start()
-            if (settings.alwaysListen) microphone(true)
+            if (visiting) launch {
+                Assistant.state.map { it.stage == Stage.WAITING && !it.looking && !it.translating && !it.meeting && !it.recording && !it.cameraOn && it.dictating == 0L && it.onAir.isEmpty() }
+                    .distinctUntilChanged().collectLatest { idle -> if (idle) { delay(VISIT_MS); Log.i("AssistantService", "the visit is over"); stopSelf() } }
+            }
+            if (settings.alwaysListen && !visiting) microphone(true)
             val first = shownFirst
             if (first != null) { shownFirst = null; brain.show(first.first, first.second) } else if (listenAtOnce) brain.call()
         }
@@ -278,10 +289,14 @@ class AssistantService : LifecycleService() {
         private const val REMIND = "remind"
         private const val TEXT = "text"
         private const val LISTEN = "listen"
+        private const val VISIT = "visit"
+        private const val VISIT_MS = 60_000L
         private const val PICTURE = "picture"
 
         private fun intent(context: Context, action: String?) = Intent(context, AssistantService::class.java).setAction(action)
         fun start(context: Context, listen: Boolean = false) { ContextCompat.startForegroundService(context, intent(context, null).putExtra(LISTEN, listen)) }
+        /** For one talk, that begins at once. */
+        fun visit(context: Context) { ContextCompat.startForegroundService(context, intent(context, null).putExtra(LISTEN, true).putExtra(VISIT, true)) }
         fun stop(context: Context) { context.stopService(intent(context, null)) }
         /** From the background Android gives no microphone to a service that the app itself starts, but it does to one started by
          * the root module, which waits for a word in this file: «listen», or «stay» to be there and be silent. */

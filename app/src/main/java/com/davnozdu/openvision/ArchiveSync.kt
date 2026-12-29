@@ -23,6 +23,8 @@ class ArchiveSync(private val context: Context) {
     private var pending: Job? = null
     val linked get() = file.isFile
     private val db: SQLiteDatabase get() = QueryArchive.get(context).writableDatabase
+    /** The server is there and does not take this. */
+    private class Refused(val code: Int) : java.io.IOException("$code")
     private class Config(text: String) {
         val host: String
         val token: String
@@ -64,7 +66,7 @@ class ArchiveSync(private val context: Context) {
                 connection.doOutput = true
                 connection.setFixedLengthStreamingMode(bytes.size)
                 connection.outputStream.use { it.write(bytes) }
-                check(connection.responseCode == 200)
+                if (connection.responseCode != 200) throw Refused(connection.responseCode)
                 return JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             } finally { connection.disconnect() }
         }
@@ -127,16 +129,26 @@ class ArchiveSync(private val context: Context) {
                 if (rows.length() < 10) break
             }
             QueryArchive.get(context).expire()
+            // One that the server does not take waits for the next time and does not hold up the others: they come after it.
+            var refused = 0
             while (true) {
                 ensureActive()
-                val item = db.rawQuery("SELECT r.id,r.seq,r.dirty,e.stamp,e.contact,e.body FROM replica r LEFT JOIN entries e ON r.local=e.id WHERE dirty>0 LIMIT 1",null).use { c ->
+                val item = db.rawQuery("SELECT r.id,r.seq,r.dirty,e.stamp,e.contact,e.body FROM replica r LEFT JOIN entries e ON r.local=e.id WHERE dirty>0 ORDER BY r.rowid LIMIT 1 OFFSET $refused",null).use { c ->
                     if (!c.moveToFirst()) return@use null
                     val id = c.getString(0)
-                    val value = if (c.isNull(3)) JSONObject().put("deleted",true) else
-                        JSONObject().put("at",c.getLong(3)).put("label",c.getString(4)).put("text",c.getString(5))
-                    JSONObject().put("id",id).put("base",c.getLong(1)).put("blob",config.seal(id,value)) to c.getLong(2)
+                    val blob = if (c.isNull(3)) config.seal(id,JSONObject().put("deleted",true)) else {
+                        val at = c.getLong(3); val label = c.getString(4); val text = c.getString(5)
+                        fun sealed(part: String) = config.seal(id,JSONObject().put("at",at).put("label",label).put("text",part).apply { if (part.length < text.length) put("cut",true) })
+                        sealed(shorten(text) { sealed(it).length })
+                    }
+                    JSONObject().put("id",id).put("base",c.getLong(1)).put("blob",blob) to c.getLong(2)
                 } ?: break
-                val sent = config.post(JSONObject().put("after",0).put("item",item.first))
+                val sent = try { config.post(JSONObject().put("after",0).put("item",item.first)) } catch (e: Refused) {
+                    if (e.code != 400 && e.code != 413) throw e
+                    android.util.Log.w("ArchiveSync", "one was refused: ${e.code}")
+                    refused++
+                    continue
+                }
                 db.execSQL("UPDATE replica SET seq=?,dirty=CASE WHEN dirty=? THEN 0 ELSE dirty END WHERE id=?",
                     arrayOf<Any>(sent.getLong("seq"),item.second,item.first.getString("id")))
             }
@@ -150,7 +162,11 @@ class ArchiveSync(private val context: Context) {
         if (row != null && row.second >= seq) return
         val local = row?.first
         if (value.optBoolean("deleted")) {
-            if (local != null) db.delete("entries","id=?",arrayOf(local.toString()))
+            if (local != null) {
+                // Deleted on another phone while it goes on here.
+                if (local < 0) Forgotten.add(-local)
+                db.delete("entries","id=?",arrayOf(local.toString()))
+            }
             db.execSQL("INSERT OR REPLACE INTO replica VALUES(?,NULL,?,0)",arrayOf<Any>(id,seq))
         } else if (row != null && row.third > 0) {
             // A pending local deletion wins over an edit made while disconnected.
@@ -159,14 +175,34 @@ class ArchiveSync(private val context: Context) {
             val data = android.content.ContentValues().apply {
                 put("stamp",value.getLong("at")); put("contact",value.getString("label")); put("body",value.getString("text"))
             }
-            val key = if (local == null) db.insertOrThrow("entries",null,data) else {
-                db.update("entries",data,"id=?",arrayOf(local.toString())); local
+            // The same, brought here from a backup and never sent: it is that one.
+            val here = local ?: db.rawQuery("SELECT e.id FROM entries e JOIN replica r ON r.local=e.id WHERE e.stamp=? AND e.body=? AND r.seq=0 LIMIT 1",
+                arrayOf(value.getLong("at").toString(),value.getString("text"))).use { if (it.moveToFirst()) it.getLong(0) else null }
+            // The server has only the beginning of a very long one: whoever has all of it keeps it.
+            if (here != null && value.optBoolean("cut") && db.rawQuery("SELECT body FROM entries WHERE id=?",arrayOf(here.toString()))
+                    .use { it.moveToFirst() && it.getString(0).startsWith(value.getString("text")) }) data.remove("body")
+            val key = if (here == null) db.insertOrThrow("entries",null,data) else {
+                db.update("entries",data,"id=?",arrayOf(here.toString())); here
             }
             db.execSQL("INSERT OR REPLACE INTO replica VALUES(?,?,?,0)",arrayOf<Any>(id,key,seq))
         }
     }
 
     companion object {
+        /** So long may a sealed record be, see tools/archive/index.js. */
+        private const val MOST = 380_000
+
+        /** As much of the beginning of [text] as fits; [size]: how long a part of it becomes when it is sealed. */
+        internal fun shorten(text: String, most: Int = MOST, size: (String) -> Int): String {
+            var part = text
+            while (true) {
+                val n = size(part)
+                if (n <= most || part.isEmpty()) return part
+                part = part.take((part.length.toLong() * most / n * 95 / 100).toInt())
+                if (part.isNotEmpty() && part.last().isHighSurrogate()) part = part.dropLast(1)
+            }
+        }
+
         fun create(db: SQLiteDatabase) {
             db.execSQL("CREATE TABLE state(cursor INTEGER NOT NULL)")
             db.execSQL("INSERT INTO state VALUES(0)")

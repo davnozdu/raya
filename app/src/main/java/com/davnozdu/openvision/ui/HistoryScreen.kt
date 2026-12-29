@@ -84,7 +84,7 @@ fun HistoryScreen() {
     else Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
         Heading("История")
         if (list.isEmpty()) Box(Modifier.fillMaxSize(), Alignment.Center) {
-            Text("Здесь появятся ваши разговоры. Они хранятся только на этом телефоне. Сколько хранить, выбирается в настройках.", Modifier.padding(32.dp), Palette.Muted, textAlign = TextAlign.Center)
+            Text("Здесь появятся ваши разговоры. Они хранятся на этом телефоне. Если к архиву подключён ваш сервер, их текст уходит и туда, зашифрованным. Сколько хранить, выбирается в настройках.", Modifier.padding(32.dp), Palette.Muted, textAlign = TextAlign.Center)
         } else LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(list, { it.startedAt }) { c ->
                 Surface(Modifier.fillMaxWidth().clickable { opened = c.startedAt }, RoundedCornerShape(18.dp), Palette.Card) {
@@ -95,7 +95,7 @@ fun HistoryScreen() {
                     }
                 }
             }
-            item { TextButton({ scope.launch { History.clear(context) } }, Modifier.padding(vertical = 8.dp)) { Text("Удалить все разговоры", color = Palette.Record) } }
+            item { TextButton({ scope.launch { History.clear(context) } }, Modifier.padding(vertical = 8.dp)) { Text("Удалить все разговоры, и из архива тоже", color = Palette.Record) } }
         }
     }
 }

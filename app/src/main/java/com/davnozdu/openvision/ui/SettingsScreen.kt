@@ -579,18 +579,18 @@ private fun KeepTalks(settings: Settings) {
     var wanted by remember { mutableStateOf<Int?>(null) }
     val stored by History.items.collectAsState()
     LaunchedEffect(Unit) { History.load(context) }
-    fun set(n: Int) { keep = n; settings.keepTalks = n; wanted = null; scope.launch { History.trim(context, n) } }
+    fun set(n: Int) { keep = n; settings.keepTalks = n; wanted = null; scope.launch { if (n == 0) History.clear(context) else History.trim(context, n) } }
     Title("Сколько разговоров хранить")
     Card {
-        for (n in listOf(100, 20, 50, 300, 1000, 0).sorted()) Row(Modifier.fillMaxWidth().selectable(n == keep, role = Role.RadioButton) { if ((stored?.size ?: 0) > n) wanted = n else set(n) }.padding(16.dp, 14.dp),
+        for (n in listOf(100, 20, 50, 300, 1000, 0).sorted()) Row(Modifier.fillMaxWidth().selectable(n == keep, role = Role.RadioButton) { if (n == 0 && keep != 0 || (stored?.size ?: 0) > n) wanted = n else set(n) }.padding(16.dp, 14.dp),
             Arrangement.SpaceBetween) { Text(if (n == 0) "Не хранить" else "Последние $n"); if (n == keep) Icon(Icons.Check, null) }
     }
     wanted?.let { n ->
-        Note("Сейчас хранится ${stored?.size ?: 0}. Более старые разговоры и снимки из них удалятся насовсем.")
+        Note("Сейчас хранится ${stored?.size ?: 0}. " + if (n == 0) "Все они удалятся насовсем, вместе с текстом в архиве." else "Более старые удалятся отсюда вместе со снимками, их текст останется в архиве.")
         Button({ set(n) }, Modifier.fillMaxWidth()) { Text(if (n == 0) "Удалить всю историю" else "Оставить последние $n") }
     }
     Card { Toggle("Хранить снимки, которые видела «Рая»", settings.keepPictures) { settings.keepPictures = it } }
-    Note("История и снимки лежат только на этом телефоне и удаляются вместе с приложением. Видео остаются в галерее, даже если удалить разговор.")
+    Note("История и снимки лежат на этом телефоне и удаляются вместе с приложением. Текст разговоров хранится ещё и в архиве: срок и свой сервер для него выбираются в окне «Спросить Раю», «Архив». Видео остаются в галерее, даже если удалить разговор.")
     Note("Новый разговор начинается после пятнадцати минут тишины или по команде «новый разговор».")
 }
 
