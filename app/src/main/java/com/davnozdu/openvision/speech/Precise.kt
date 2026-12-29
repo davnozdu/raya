@@ -13,11 +13,13 @@ import java.util.concurrent.TimeoutException
 
 /** The second, more exact hearing of a phrase, on a thread of its own. It begins in the pause after the last word, while the listener still
  * waits whether more will be said, so mostly nobody waits for it. */
-class Precise(context: Context, own: List<String>) : AutoCloseable {
+class Precise(context: Context, private val own: () -> List<String>) : AutoCloseable {
     private val worker = Executors.newSingleThreadExecutor { r -> Thread({ Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY); r.run() }, "precise") }
     private var engine: NativeGiga? = null
     private lateinit var words: List<String>
     private lateinit var names: Names
+    private lateinit var common: List<String>
+    private var known = emptyList<String>()
     private var early: Future<String?>? = null
     private var earlyFor = ""
 
@@ -27,7 +29,9 @@ class Precise(context: Context, own: List<String>) : AutoCloseable {
             try {
                 fun asset(name: String) = context.assets.open(name).bufferedReader().use { it.readText() }
                 words = Guesses.words(asset("gigaam_vocab.txt"))
-                names = Names(own, asset("gigaam_terms.txt").lines().filter { it.isNotBlank() }, words)
+                common = asset("gigaam_terms.txt").lines().filter { it.isNotBlank() }
+                known = own()
+                names = Names(known, common, words)
                 val began = System.nanoTime()
                 // The first time the weights are read from the storage: better now than with the first phrase.
                 engine = NativeGiga(path, THREADS).also { it.hear(ShortArray(NativeAsr.RATE), names) }
@@ -61,6 +65,8 @@ class Precise(context: Context, own: List<String>) : AutoCloseable {
 
     private fun hear(pcm: ShortArray): Future<String?> = worker.submit<String?> {
         val began = System.nanoTime()
+        // Something may have been learned since; she can listen for days.
+        if (engine != null) own().let { if (it != known) { known = it; names = Names(it, common, words) } }
         engine?.let { e -> Guesses.text(e.hear(pcm, names).map { words[it] }) }
             ?.also { Log.i(TAG, "${pcm.size / (NativeAsr.RATE / 1000)} ms of speech in ${(System.nanoTime() - began) / 1_000_000} ms") }
     }

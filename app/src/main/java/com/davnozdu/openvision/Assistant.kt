@@ -34,6 +34,7 @@ import com.davnozdu.openvision.text.Lesson
 import com.davnozdu.openvision.text.Facts
 import com.davnozdu.openvision.text.LocalCommand
 import com.davnozdu.openvision.text.Misheard
+import com.davnozdu.openvision.text.OwnWords
 import com.davnozdu.openvision.text.Mode
 import com.davnozdu.openvision.text.ModelAnswer
 import com.davnozdu.openvision.text.FollowUp
@@ -759,11 +760,20 @@ class Assistant(
         scope.launch { try { Lessons.edit(context, change) } catch (e: IOException) { Log.w(TAG, "lesson not kept", e) } }
     }
 
+    /** From now on this name is heard right, and the keyboard knows it too. */
+    private fun learn(taught: OwnWords.Taught) {
+        settings.ownWords = settings.ownWords.with(taught)
+        scope.launch { Words.meet(context, settings, news = true) }
+        run { say(if (taught.forget) "Забыла слово «${taught.word}»." else "Запомнила: ${taught.word}.") }
+    }
+
     private fun handle(said: String) {
         doubt = null
         keeping = null
         Keyword.dictating = false
         if (Keyword.over(said)) { hangUp(); return }
+        OwnWords.taught(said)?.let { learn(it); return }
+        scope.launch { Words.meet(context, settings) }
         if (calling(said)) return
         // Without a smart home «дом» is a word like any other.
         val found = Keyword.of(said)?.takeIf { it.word != Keyword.HOME || settings.homeReady }

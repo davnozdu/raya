@@ -12,6 +12,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import com.davnozdu.openvision.text.Keyword
+import com.davnozdu.openvision.text.OwnWords
 import com.davnozdu.openvision.text.WakePhrase
 import java.security.KeyStore
 import org.json.JSONObject
@@ -165,6 +166,9 @@ class Settings(context: Context) {
     fun keywords(of: Keyword, words: String) { prefs.edit().putString("words_${of.name}", words).apply(); of.set(words) }
     fun applyKeywords() = Keyword.entries.forEach { it.set(keywords(it)) }
     var wakePhrases by text("wake", WakePhrase.DEFAULT)
+    var ownWords: OwnWords
+        get() { fun lines(name: String) = prefs.getString(name, null).orEmpty().lines().filter { it.isNotBlank() }; return OwnWords(lines("own_words"), lines("own_words_untold").filter { it.length > 1 }) }
+        set(v) = prefs.edit().putString("own_words", v.all.joinToString("\n")).putString("own_words_untold", v.untold.joinToString("\n")).apply()
     var wakeRequired by flag("wake_required", true)
     /** Off: the microphone opens only at a tap. On: it is always open for the wake phrase, at the cost of both batteries. */
     var alwaysListen by flag("always_listen", false)

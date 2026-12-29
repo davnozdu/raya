@@ -201,9 +201,10 @@ class AssistantService : LifecycleService() {
         speaker?.headset = audio.headset
         if (audio.headset != null) speaker?.prepare()
         val wake = WakePhrase(settings.wakePhrases)
+        lifecycleScope.launch { Words.meet(this@AssistantService, settings) }
         fun main(action: suspend () -> Unit) { lifecycleScope.launch { action() } }
         listener = Listener(models, audio.headset, Hints.of(settings.wakePhrases),
-            precise = if (settings.precise && PreciseModel.here(this)) ({ Precise(this, Hints.of(settings.wakePhrases).split(' ')) }) else null,
+            precise = if (settings.precise && PreciseModel.here(this)) ({ Precise(this) { Hints.of(settings.wakePhrases).split(' ') + settings.ownWords.all } }) else null,
             // Only what is said to her: while she waits to be called, the talk nearby must not cost twice; while she speaks only a few words count,
             // and a dictaphone waits for one phrase alone.
             worth = { text -> Assistant.state.value.let { it.dictating == 0L && (it.stage == Stage.LISTENING || it.stage != Stage.THINKING && it.stage != Stage.SPEAKING && (it.meeting || wake.strip(Misheard.mend(text)) != null)) } && !SecondEar.needless(text) },

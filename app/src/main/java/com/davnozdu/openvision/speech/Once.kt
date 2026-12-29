@@ -28,7 +28,7 @@ class Once(private val context: Context, private val settings: Settings) {
             // A headset takes up to a second to open its microphone.
             if (route.headset?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) withTimeoutOrNull(1500) { route.connected.await() }
             ear = Listener(models, route.headset, hints,
-                precise = if (exact && settings.precise && PreciseModel.here(context)) ({ Precise(context, hints.split(' ')) }) else null,
+                precise = if (exact && settings.precise && PreciseModel.here(context)) ({ Precise(context) { hints.split(' ') + settings.ownWords.all } }) else null,
                 worth = { exact }, choose = { first, second -> if (exact) SecondEar.choose(first, second, WakePhrase(settings.wakePhrases)) else first }, onSound = { _, _ -> }, onReady = onReady,
                 onLive = { last = it; if (enough(it)) answer.complete(it) }, onUtterance = { text, _ -> answer.complete(text) }, onError = { answer.complete(null) })
             return withTimeoutOrNull(ms) { answer.await() } ?: last.ifEmpty { null }

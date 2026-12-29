@@ -2,6 +2,7 @@ package com.davnozdu.openvision
 
 import com.davnozdu.openvision.speech.UtteranceAssembler
 import com.davnozdu.openvision.text.Hints
+import com.davnozdu.openvision.text.OwnWords
 import com.davnozdu.openvision.text.LocalCommand
 import com.davnozdu.openvision.text.Misheard
 import com.davnozdu.openvision.text.VoiceCommand
@@ -106,6 +107,28 @@ class HeardTest {
     @Test fun ordinaryWordsStay() {
         for (said in listOf("Пора домой.", "Край стола отломался.", "Вторая машина стоит во дворе.", "Белое вино к рыбе?", "Открою дверь сам.", "Делаю уроки.", "Встреча в 9:05."))
             assertEquals(said, Misheard.mend(said))
+    }
+
+    @Test fun aNameIsLearnedAndForgotten() {
+        fun of(said: String) = OwnWords.taught(said)?.let { (if (it.forget) "-" else "+") + it.word }
+        assertEquals("+Кучера", of("Рая, запомни фамилию кучера."))
+        assertEquals("+Градчаны", of("Запомни название: «Градчаны»"))
+        assertEquals("+кадастр", of("добавь в словарь слово кадастр"))
+        assertEquals("-Кучера", of("Забудь фамилию Кучера"))
+        for (said in listOf("Запомни слово в слово, что он сказал", "Запомни: машина на третьем этаже", "Запомни имя", "Запомни имя сына Пётр", "Запомни имя человека, который мне вчера звонил", "Забудь"))
+            assertEquals(said, null, of(said))
+    }
+
+    @Test fun whatTheKeyboardWasNotToldYetIsNotLost() {
+        val taught = OwnWords(listOf("Прага")).with(OwnWords.Taught("Кучера", false)).with(OwnWords.Taught("прага", true))
+        assertEquals(listOf("Кучера"), taught.all)
+        assertEquals(listOf("Кучера"), taught.learn)
+        assertEquals(listOf("прага"), taught.forget)
+        // While the keyboard was answering one more was taught.
+        val later = taught.with(OwnWords.Taught("Брно", false)).told(taught, listOf("Кучера", "Яна"))
+        assertEquals(listOf("Кучера", "Яна", "Брно"), later.all)
+        assertEquals(listOf("+Брно"), later.untold)
+        assertEquals(emptyList<String>(), later.told(later, listOf("Яна")).untold)
     }
 
     @Test fun herOwnNameIsAmongTheHints() {
