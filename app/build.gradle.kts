@@ -66,6 +66,8 @@ dependencies {
     implementation(libs.androidx.camera.view)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.onnxruntime)
+    implementation(libs.readability)
+    implementation(libs.jsoup)
     implementation(libs.mwdat.core)
     implementation(libs.mwdat.camera)
     implementation(libs.mwdat.motion)

@@ -11,7 +11,9 @@ import androidx.lifecycle.viewModelScope
 import com.davnozdu.openvision.speech.Once
 import com.davnozdu.openvision.text.AskPrompt
 import com.davnozdu.openvision.text.Hints
+import com.davnozdu.openvision.text.PageText
 import com.davnozdu.openvision.text.SentenceSplitter
+import com.davnozdu.openvision.tools.WebPage
 import com.davnozdu.openvision.translate.Bridge
 import com.davnozdu.openvision.translate.Lang
 import com.davnozdu.openvision.translate.Translator
@@ -58,7 +60,7 @@ class AskModel(private val app: Application) : AndroidViewModel(app) {
     private var work: Job? = null
     private var ear: Job? = null
 
-    private val short get() = !busy && source.length <= MOST && question.length <= LONGEST && !linked(source) && !linked(question)
+    private val short get() = !busy && !opening && source.length <= MOST && question.length <= LONGEST && !linked(source) && !linked(question)
     val fits get() = ready && short
 
     /** The phone translates by itself. */
@@ -69,8 +71,30 @@ class AskModel(private val app: Application) : AndroidViewModel(app) {
     val atHome get() = interpreter && tongue != null && source.length <= Bridge.MOST
     val translatable get() = short && (ready || atHome)
 
-    /** With what the window was opened; a turned phone opens it again. */
-    fun begin(text: String) { if (!begun) { begun = true; source = text } }
+    /** The article of a page is being fetched. */
+    var opening by mutableStateOf(false); private set
+
+    /** With what the window was opened; a turned phone opens it again. [link]: where the page is that [text] was read from.
+     * [sent]: by «Поделиться» of another app, and a link in it is what is to be read. */
+    fun begin(text: String, link: String? = null, sent: Boolean = false) {
+        if (begun) return
+        begun = true
+        val shared = if (sent) WebPage.link(text) else null
+        source = if (shared != null) "" else text
+        val page = shared ?: link?.takeIf { text.length < PageText.ENOUGH * 3 } ?: return
+        opening = true
+        viewModelScope.launch {
+            try {
+                val article = WebPage.article(page)
+                // Meanwhile something else may have been written there.
+                if (shared != null && source.isEmpty()) source = (text.replace(shared, "").trim() + "\n" + article).trim().take(MOST)
+                else if (source == text && article.length > text.length) source = article.take(MOST)
+            } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                Log.w(TAG, "no article", e)
+                if (shared != null) { if (source.isEmpty()) source = text; warning = "Не удалось взять статью по ссылке. Откройте её в браузере и нажмите кнопку Раи на экране." }
+            } finally { opening = false }
+        }
+    }
 
     /** The settings may have been changed meanwhile. */
     fun look() { provider = settings.provider; ready = settings.answers(provider.id); interpreter = TranslatorModel.here(app) }
@@ -133,7 +157,7 @@ class AskModel(private val app: Application) : AndroidViewModel(app) {
                 if (read) ((if (soFar.isEmpty()) sentences.feed(whole) else emptyList()) + sentences.finish()).forEach(voice::say)
                 voice.finish()
                 if (keep) try {
-                    QueryArchive.get(app).save(System.currentTimeMillis(), label, listOf(document, title, whole).filter { it.isNotBlank() }.joinToString("\n\n"))
+                    QueryArchive.get(app).save(System.currentTimeMillis(), label, listOf(document.take(KEPT), title, whole).filter { it.isNotBlank() }.joinToString("\n\n"))
                 } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(TAG, "not archived", e); warning = "Ответ не удалось записать в архив." }
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 Log.w(TAG, "no answer", e)
@@ -181,7 +205,9 @@ class AskModel(private val app: Application) : AndroidViewModel(app) {
 
     companion object {
         private const val TAG = "AskModel"
-        const val MOST = 24_000
+        const val MOST = 120_000
+        /** So much of a long text goes into the archive. */
+        private const val KEPT = 24_000
         const val LONGEST = 2_000
         private const val HEAR_MS = 30_000L
         fun linked(text: String) = text.contains("dictator://clipboard/")

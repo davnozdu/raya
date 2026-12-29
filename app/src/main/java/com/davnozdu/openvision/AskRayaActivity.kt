@@ -26,9 +26,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.ViewModelProvider
+import com.davnozdu.openvision.tools.WebPage
 import com.davnozdu.openvision.translate.Lang
 import com.davnozdu.openvision.ui.AppTheme
 import com.davnozdu.openvision.ui.Icons
@@ -58,7 +60,8 @@ class AskRayaActivity : ComponentActivity() {
             Intent.ACTION_SEND -> Intent.EXTRA_TEXT
             else -> return finish()
         }
-        model.begin(runCatching { intent.getCharSequenceExtra(key)?.toString().orEmpty() }.getOrDefault(""))
+        model.begin(runCatching { intent.getCharSequenceExtra(key)?.toString().orEmpty() }.getOrDefault(""), runCatching { intent.getStringExtra(LINK) }.getOrNull()?.let(WebPage::address),
+            sent = intent.action == Intent.ACTION_SEND && back == null && runCatching { !intent.hasExtra(LINK) }.getOrDefault(false))
         // Only what stays on the phone begins by itself; before the text goes to the AI there is a button to be pressed.
         if (savedInstanceState == null && intent.component?.className?.endsWith(".TranslateText") == true && model.atHome) model.translate()
         listenFirst = savedInstanceState == null && back != null && intent.getBooleanExtra(LISTEN, false)
@@ -144,9 +147,17 @@ class AskRayaActivity : ComponentActivity() {
     /** The text that is asked about, and what is mostly asked of one. Without a text there is only a way to bring one. */
     @Composable
     private fun Source(m: AskModel) {
-        if (m.source.isEmpty()) { OutlinedButton(onClick = ::paste, enabled = !m.busy) { Text("Вставить текст из буфера") }; return }
-        OutlinedTextField(m.source, { m.source = it }, Modifier.fillMaxWidth(), enabled = !m.busy, label = { Text("Текст") }, minLines = 2, maxLines = 6)
-        if (m.source.length > AskModel.MOST) Text("Сократите текст до 24 000 символов.", color = Palette.Warn)
+        if (m.opening) Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { Text("Открываю статью целиком…", color = Palette.Muted); LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        if (m.source.isEmpty()) { if (!m.opening) OutlinedButton(onClick = ::paste, enabled = !m.busy) { Text("Вставить текст из буфера") }; return }
+        // A field with a whole article in it would halt the window at every letter.
+        if (m.source.length > LONG) Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, Palette.Card) {
+            Column(Modifier.padding(16.dp), Arrangement.spacedBy(6.dp)) {
+                Text("Текст целиком, знаков: ${"%,d".format(java.util.Locale.ROOT, m.source.length).replace(',', ' ')}", color = Palette.Muted)
+                Text(m.source.take(400), color = Palette.Heading, maxLines = 5, overflow = TextOverflow.Ellipsis)
+                Text("…" + m.source.takeLast(160).substringAfter(' '), color = Palette.Muted, maxLines = 3)
+            }
+        } else OutlinedTextField(m.source, { m.source = it }, Modifier.fillMaxWidth(), enabled = !m.busy, label = { Text("Текст") }, minLines = 2, maxLines = 6)
+        if (m.source.length > AskModel.MOST) Text("Текст слишком длинный: Рая возьмёт до 120 000 знаков.", color = Palette.Warn)
         Keys {
             val can = m.fits && m.source.isNotBlank() && m.ears.isEmpty()
             FilledTonalButton(onClick = { m.translate() }, enabled = m.translatable && m.source.isNotBlank() && m.ears.isEmpty()) { Text(if (m.into == Lang.RU) "Перевести" else "Перевести на ${m.into.into}") }
@@ -187,8 +198,11 @@ class AskRayaActivity : ComponentActivity() {
         }
     }
 
-    private companion object {
-        const val LISTEN = "com.davnozdu.openvision.LISTEN"
+    companion object {
+        /** Where the page is that the text was read from. */
+        const val LINK = "com.davnozdu.openvision.LINK"
+        private const val LONG = 6_000
+        private const val LISTEN = "com.davnozdu.openvision.LISTEN"
         const val REPLY = "com.davnozdu.openvision.REPLY"
     }
 }
