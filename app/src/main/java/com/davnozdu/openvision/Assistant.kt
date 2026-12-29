@@ -322,10 +322,10 @@ class Assistant(
     /** The talk was ended on the glasses. */
     fun enough() { if (dictaphone != null) dictate(false) else if (busy() || state.value.stage == Stage.LISTENING) finish() }
 
-    /** She is silent and lets go of the microphone; what is being recorded goes on. */
-    fun phoneRings() {
+    /** It rings, or its owner dictates into another app: she is silent and lets go of the microphone; what is being recorded goes on. */
+    fun giveWay() {
         if (!busy() && state.value.stage != Stage.LISTENING) return
-        Log.i(TAG, "the phone rings")
+        Log.i(TAG, "gives way")
         if (state.value.translating) translating(false)
         finish()
     }

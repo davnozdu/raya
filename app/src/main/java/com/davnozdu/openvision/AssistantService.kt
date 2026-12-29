@@ -42,6 +42,7 @@ import android.os.SystemClock
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -71,13 +72,15 @@ class AssistantService : LifecycleService() {
     private val changing = Mutex()
     private var ready: Pair<SpeechModels, Settings>? = null
     private var buttons: MediaSession? = null
-    private val focus by lazy { SoundFocus(this) }
+    private val focus by lazy { SoundFocus(this, ::othersListen) }
+    /** Until another app has listened to the end. */
+    private var waiting: Job? = null
     /** When the microphone last failed. */
     private var failedAt = 0L
     /** It rings: the headset and its microphone belong to the call. */
     private val ringing = AudioManager.OnModeChangedListener {
         if (it == AudioManager.MODE_IN_CALL) Player.callBegan() else if (it == AudioManager.MODE_NORMAL) Player.callEnded(this)
-        if (it == AudioManager.MODE_RINGTONE || it == AudioManager.MODE_IN_CALL) assistant?.phoneRings()
+        if (it == AudioManager.MODE_RINGTONE || it == AudioManager.MODE_IN_CALL) assistant?.giveWay()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -231,6 +234,28 @@ class AssistantService : LifecycleService() {
             Assistant.state.update { it.copy(error = why) }
         }
         changing.withLock { close(); if (wanted) { delay(400); if (wanted) open() } }
+    }
+
+    /** Somebody asks for silence, and not for a sound but to listen: the keyboard, a voice message, a video. What is dictated there is not
+     * said to her, and she must not take it for a command. */
+    private fun othersListen() {
+        // Broken off, it would not open the microphone again.
+        if (waiting?.isActive == true) return
+        val audio = getSystemService(AudioManager::class.java)
+        fun others() = (listener?.session ?: 0).let { own -> audio.activeRecordingConfigurations.any { it.clientAudioSessionId != own } }
+        waiting = lifecycleScope.launch {
+            // The microphone is opened a moment after the silence has been asked for.
+            var tries = 0
+            while (!others()) { if (++tries > 15) return@launch; delay(100) }
+            Log.i("AssistantService", "somebody else listens")
+            assistant?.giveWay()
+            // Where she hears all the time, she would hear this too.
+            val now = Assistant.state.value
+            if (!wanted || visiting || !Settings(this@AssistantService).alwaysListen || now.meeting || now.recording || now.dictating != 0L) return@launch
+            microphone(false)
+            do { delay(500) } while (others())
+            microphone(true)
+        }
     }
 
     private fun hungUp() {

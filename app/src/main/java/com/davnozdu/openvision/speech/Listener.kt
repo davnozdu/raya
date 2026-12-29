@@ -33,6 +33,8 @@ class Listener(
     @Volatile private var running = true
     @Volatile private var resetAsked = false
     @Volatile private var languages = RUSSIAN
+    /** By which our own recording is told from that of another app; 0 before it has begun. */
+    @Volatile var session = 0; private set
     private val worker = thread(name = "listener") { run() }
 
     /** Forget what was heard until now: after the assistant's own voice. */
@@ -57,6 +59,7 @@ class Listener(
                     .setSampleRate(NativeAsr.RATE).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build())
                 .setBufferSizeInBytes(NativeAsr.RATE * 2 * 5).build()
             val mic = recorder!!
+            session = mic.audioSessionId
             if (headset != null) mic.preferredDevice = headset
             mic.startRecording()
             check(mic.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "Микрофон занят" }
