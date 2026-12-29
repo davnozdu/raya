@@ -45,6 +45,7 @@ import com.davnozdu.openvision.text.Understood
 import com.davnozdu.openvision.text.Verdict
 import com.davnozdu.openvision.text.Whom
 import com.davnozdu.openvision.text.Wording
+import com.davnozdu.openvision.text.Written
 import com.davnozdu.openvision.translate.Lang
 import com.davnozdu.openvision.translate.Translator
 import com.davnozdu.openvision.translate.TranslatorModel
@@ -811,6 +812,8 @@ class Assistant(
         LocalCommand.lens(text).let { (bare, phone) -> if (phone == true && VoiceCommand.of(bare) == VoiceCommand.RECORD) { record(true, phone = true); return } }
         // Something of the owner's own that she was told to remember: found on the phone, without the network.
         Kept.answer(text, Notes.items.value.orEmpty().filter { it.kept && it.until > System.currentTimeMillis() }.map { it.text })?.let { perform(text, Understood(local = LocalCommand.Recall(it))); return }
+        // «Напиши…» is not «запиши…», and what is to be written may sound like a command itself.
+        if (Written.wanted(text)) { perform(text, Understood()); return }
         // About a picture: only the AI can see.
         if (LocalCommand.last(text) || LocalCommand.look(text)) { perform(text, Understood()); return }
         // First by exact wording, then by likeness; then the small model on the phone; what none understands is for the AI.
@@ -1451,14 +1454,17 @@ class Assistant(
             val words = (if (note.isEmpty()) question else "$question\n\n[$note]") + read
             if (seen.jpeg == null) LlmClient.message("user", words) else LlmClient.image(words, seen.jpeg)
         } else if (shown != null) image(question, shown) else LlmClient.message("user", question)
+        // The field that one is writing in, if there is one: into it she may write.
+        val field = Keyboard.field(context)
+        val writes = field != null && Written.wanted(question)
         // Sent along with the question, but not kept in the talk: tomorrow it is out of date.
         val facts = if (shown != null) "" else tools.facts(question)
         if (facts.isNotEmpty()) Log.i(TAG, "sent along: ${Facts.of(question)}")
         val asked = if (facts.isEmpty()) turn.first() else LlmClient.message("user", "$question\n\n[Данные с телефона к этому вопросу]\n$facts")
-        if (shown == null && Facts.web(question) && Facts.of(question).all { it == Facts.PLACE } && !deep && settings.googles && google(question, facts, onText)) return
+        if (shown == null && Facts.web(question) && Facts.of(question).all { it == Facts.PLACE } && !deep && !writes && settings.googles && google(question, facts, onText)) return
         for (step in 1..MAX_STEPS) {
-            val messages = listOf(LlmClient.message("system", prompt() + if (deep) DEEP_ORDER else "")) + history + asked + turn.drop(1)
-            val hands = tools.list(camera = photo == null).also { if (!deep && settings.byWeight) it.put(Tools.HANDING) }
+            val messages = listOf(LlmClient.message("system", prompt() + (if (field != null) FIELD.format(field) else "") + if (deep) DEEP_ORDER else "")) + history + asked + turn.drop(1)
+            val hands = tools.list(camera = photo == null, field = field).also { if (!deep && settings.byWeight) it.put(Tools.HANDING) }
             val reply = llm.reply(messages, hands.takeIf { step < MAX_STEPS }) { withContext(Dispatchers.Main) { onText(it) } }
             val calls = reply.toolCalls()
             if (calls.any { it.name == Tools.DEEPER }) {
@@ -1490,7 +1496,7 @@ class Assistant(
             }
             // Google's answer is told as it is: asking the AI to tell it again would cost as much time once more. When other things
             // were looked at before, the AI puts them together itself.
-            val query = calls.singleOrNull()?.takeIf { step == 1 && !deep && it.name == "web_search" && shown == null && reply.content.isBlank() }?.arguments?.optString("query")
+            val query = calls.singleOrNull()?.takeIf { step == 1 && !deep && !writes && it.name == "web_search" && shown == null && reply.content.isBlank() }?.arguments?.optString("query")
             if (query != null && settings.googles && google(question, "Искать: $query" + if (facts.isEmpty()) "" else "\n\n$facts", onText)) return
             if (reply.content.isNotBlank()) onText("\n")
             var snap: Photo? = null
@@ -1508,6 +1514,13 @@ class Assistant(
                 turn += JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", result)
             }
             snap?.let { keep(it, true); turn += image("Снимок с камеры:", it, true) }
+            // It stands there to be read: nothing more is to be said about it.
+            if (calls.singleOrNull()?.name == Tools.WRITE) {
+                val told = turn.last().optString("content")
+                turn += LlmClient.message("assistant", told)
+                say(told)
+                break
+            }
         }
         // Meanwhile another talk has begun: it knows nothing of this one.
         if (talk != startedAt) return
@@ -1695,6 +1708,8 @@ ${if (tools.phone.on) "Просят позвонить: сразу найди н
 
     companion object {
         private const val TAG = "Assistant"
+        /** Only while a field is open; %s: whose it is. */
+        private const val FIELD = "\nСейчас пользователь пишет в поле приложения «%s». Просит написать, ответить кому-то, сформулировать или перевести сообщение: сразу вызови insert_text с готовым текстом и не читай его вслух. Просто вопрос к тебе: ответь как обычно."
         private const val PENDING_MS = 30_000L
         private const val AIM_AGAIN_MS = 3_000L
         private const val QUIET_MS = 25_000L

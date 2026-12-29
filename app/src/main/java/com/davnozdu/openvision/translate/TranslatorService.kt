@@ -2,7 +2,6 @@ package com.davnozdu.openvision.translate
 
 import android.app.Service
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -13,6 +12,7 @@ import android.os.Process
 import android.os.RemoteException
 import android.util.Log
 import com.davnozdu.openvision.Idle
+import com.davnozdu.openvision.Keyboard
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.cancellation.CancellationException
@@ -94,7 +94,7 @@ class TranslatorService : Service() {
     }
 
     /** Raya herself, or the keyboard with the key of its owner. */
-    private fun known(uid: Int) = uid == Process.myUid() || packageManager.hasSigningCertificate(uid, KEYBOARD, PackageManager.CERT_INPUT_SHA256)
+    private fun known(uid: Int) = uid == Process.myUid() || Keyboard.isIt(this, uid)
 
     override fun onDestroy() {
         main.cancel()
@@ -110,6 +110,5 @@ class TranslatorService : Service() {
         const val IDLE_MS = 120_000L
         val thread = Executors.newSingleThreadExecutor { Thread(it, "translator") }.asCoroutineDispatcher()
         val living = AtomicInteger()
-        val KEYBOARD = "8b0badb939fef3895d61afb002428e4d39b7bea17b2581a791947622b5cb62b3".chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     }
 }

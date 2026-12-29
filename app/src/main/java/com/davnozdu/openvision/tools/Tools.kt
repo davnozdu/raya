@@ -1,6 +1,7 @@
 package com.davnozdu.openvision.tools
 
 import android.content.Context
+import com.davnozdu.openvision.Keyboard
 import com.davnozdu.openvision.Note
 import com.davnozdu.openvision.Notes
 import com.davnozdu.openvision.Settings
@@ -28,11 +29,12 @@ class Tools(private val context: Context, private val settings: Settings) {
     val phone = Phone(context, settings)
     val device = Device(context, settings)
     /** The model is not told about what its owner has not allowed. */
-    /** Without [camera] when the picture is there already, or a second one would be taken. */
-    fun list(camera: Boolean = true): JSONArray {
+    /** Without [camera] when the picture is there already, or a second one would be taken. [field]: the app in whose field one is writing. */
+    fun list(camera: Boolean = true, field: String? = null): JSONArray {
         val all = JSONArray()
         JSONArray(LIST.toString()).let { for (i in 0 until it.length()) if (camera || it.getJSONObject(i).getJSONObject("function").getString("name") != "take_photo") all.put(it.get(i)) }
         if (camera) all.put(JSONObject(COMMAND))
+        if (field != null) all.put(JSONObject(WRITING))
         if (phone.on) JSONArray(Phone.LIST).let { for (i in 0 until it.length()) all.put(it.get(i)) }
         device.list().forEach(all::put)
         return all
@@ -53,6 +55,11 @@ class Tools(private val context: Context, private val settings: Settings) {
                 Notes.save(context, Note(now, args.optString("title").trim().ifEmpty { text.take(60) }, text, until = if (days < 0) 0 else if (days == 0.0) Note.FOREVER else now + (days * 86_400_000).toLong()))
                 "Записано"
             }
+        }
+        WRITE -> args.optString("text").trim().let { text ->
+            if (text.isEmpty()) "Текста нет, вставлять нечего."
+            else if (Keyboard.write(context, text, args.optBoolean("replace"))) "Вставила."
+            else "Поле уже закрыто, текст в буфере обмена."
         }
         "open_app" -> args.optString("name").let { Actions.open(context, Slots.app(it) ?: it) } ?: "Такого приложения на телефоне нет"
         "find_notes" -> find(args.optString("query"))
@@ -173,6 +180,9 @@ class Tools(private val context: Context, private val settings: Settings) {
                 Learned.choice.filter { !it.first.startsWith("PHOTO") }.joinToString("; ") { "${it.first} ${it.second}" })
             .put("parameters", JSONObject().put("type", "object").put("properties", JSONObject().put("name", JSONObject().put("type", "string")
                 .put("enum", JSONArray(Learned.choice.map { it.first }.filter { !it.startsWith("PHOTO") })))).put("required", JSONArray(listOf("name"))))).toString()
+        /** Into the field in front of the user. What it answers is said aloud as it is. */
+        const val WRITE = "insert_text"
+        private val WRITING = """{"type":"function","function":{"name":"$WRITE","description":"Вставить готовый текст в поле, в котором пользователь сейчас пишет. Вызывай сразу и молча, когда просят написать, ответить кому-то, сформулировать, перевести сообщение или вставить сказанное. Пользователь сам проверит и отправит.","parameters":{"type":"object","properties":{"text":{"type":"string","description":"Только сам текст от лица пользователя, как пишут в переписке: без кавычек, подписи и пояснений, числа и время цифрами, на том языке, который назван, иначе по-русски"},"replace":{"type":"boolean","description":"true, если просят исправить, сократить или перевести то, что ты только что вставила: новый текст встанет вместо него"}},"required":["text"]}}}"""
         /** Only for the quick AI: with this it hands a question on. */
         const val DEEPER = "think_deeper"
         val HANDING: JSONObject get() = JSONObject("""{"type":"function","function":{"name":"$DEEPER","description":"Передать вопрос более умной модели, которая размышляет и ищет в нескольких источниках. Вызывай сразу и молча, если нужен разбор, сравнение, анализ, редкие знания, или ты не уверен в ответе. Для простых вопросов и команд не вызывай.","parameters":{"type":"object","properties":{}}}}""")

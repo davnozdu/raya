@@ -45,7 +45,7 @@ class AskRayaActivity : ComponentActivity() {
     private var listenFirst = false
     /** The way back into the field of the keyboard that has asked. Only that keyboard may be at the end of it. */
     private val back by lazy {
-        runCatching { IntentCompat.getParcelableExtra(intent, REPLY, PendingIntent::class.java) }.getOrNull()?.takeIf { it.creatorPackage == KEYBOARD && it.isBroadcast }
+        runCatching { IntentCompat.getParcelableExtra(intent, REPLY, PendingIntent::class.java) }.getOrNull()?.takeIf { it.creatorPackage == Keyboard.APP && it.isBroadcast && Keyboard.here(this) }
     }
     /** The text was chosen in a field that may be written to: Android puts the answer there itself. */
     private val replaces get() = intent.action == Intent.ACTION_PROCESS_TEXT && !intent.getBooleanExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, false)
@@ -188,7 +188,6 @@ class AskRayaActivity : ComponentActivity() {
     }
 
     private companion object {
-        const val KEYBOARD = "io.github.davnozdu.dictator"
         const val LISTEN = "com.davnozdu.openvision.LISTEN"
         const val REPLY = "com.davnozdu.openvision.REPLY"
     }

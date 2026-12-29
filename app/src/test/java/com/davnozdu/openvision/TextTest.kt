@@ -18,7 +18,9 @@ import com.davnozdu.openvision.text.Understood
 import com.davnozdu.openvision.text.Verdict
 import com.davnozdu.openvision.text.VoiceCommand
 import com.davnozdu.openvision.text.WakePhrase
+import com.davnozdu.openvision.text.Written
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -371,6 +373,13 @@ class TextTest {
         assertEquals(listOf("Это кофейня."), s.feed(" Она откры"))
         assertEquals(listOf("Она открыта!"), s.feed("та!\nЗаходите"))
         assertEquals(listOf("Заходите"), s.finish())
+    }
+
+    @Test fun aTextForTheOpenFieldIsKnown() {
+        for (t in listOf("Ответь ему по-чешски, что буду в пять", "Рая, напиши, что я опоздаю на десять минут", "Вставь это в чат", "Перепиши короче", "А теперь напиши по-английски", "Напиши: буду в пять"))
+            assertTrue(t, Written.wanted(t))
+        for (t in listOf("Напиши заметку: купить хлеб", "Что мне ответить на экзамене?", "Включи фонарик", "Запиши в календарь встречу", "Запиши: купить хлеб"))
+            assertFalse(t, Written.wanted(t))
     }
 
     @Test fun numbersAndInitialsDoNotEndASentence() {
