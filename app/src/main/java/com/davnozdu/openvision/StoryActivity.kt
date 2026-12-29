@@ -67,6 +67,8 @@ class StoryActivity : ComponentActivity() {
     private val settings by lazy { Settings(this) }
     private val book by lazy { Storyteller(applicationContext, lifecycleScope, settings) }
     private var talking by mutableStateOf(false)
+    /** The talk about a book was begun in KOReader, and there it ends. */
+    private var fromReader = false
     private var trouble by mutableStateOf("")
     private var voices by mutableStateOf(emptyList<Skaz.Voice>())
     private var asked by mutableStateOf(false)
@@ -96,12 +98,13 @@ class StoryActivity : ComponentActivity() {
     /** KOReader gives the talk back. */
     private fun accept(intent: Intent) {
         // «Расскажи сказку», said to the assistant.
-        if (intent.getBooleanExtra("begin", false) && referrer?.host == packageName) { start(); return }
+        if (intent.getBooleanExtra("begin", false) && referrer?.host == packageName) { fromReader = false; start(); return }
         val back = Reader.back(intent, referrer) ?: return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { trouble = "Без микрофона книга не услышит ребёнка."; return }
         AssistantService.stop(this)
         hush()
         talking = true
+        fromReader = back.id.isEmpty() && !back.missing
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         book.back(back)
     }
@@ -237,11 +240,20 @@ class StoryActivity : ComponentActivity() {
         tales = book.tales.all()
     }
 
+    /** The book stays paused: to read on there is «читаем дальше». */
+    private fun enough() {
+        finishTalk()
+        if (!fromReader) return
+        fromReader = false
+        val reader = Reader(this)
+        reader.front()?.let { reader.open(this, it) }
+    }
+
     @Composable
     private fun Screen() {
         val v by book.view.collectAsStateWithLifecycle()
         LaunchedEffect(v.order) { v.order?.let { if (Reader(this@StoryActivity).open(this@StoryActivity, it)) book.handed() else book.unopened() } }
-        BackHandler(talking) { finishTalk() }
+        BackHandler(talking) { enough() }
         Column(Modifier.fillMaxSize().background(Palette.Back).systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(14.dp)) {
             if (talking) Talk(v) else Prepare(v)
         }
@@ -261,7 +273,7 @@ class StoryActivity : ComponentActivity() {
         Dial(title, v.step == Step.LISTENING || v.step == Step.WAITING, v.step == Step.TALE || v.step == Step.WAITING || v.step == Step.SPEAKING) { book.touched() }
         if (v.said.isNotEmpty()) Text(v.said, Modifier.fillMaxWidth(), Color.White, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleMedium)
         if (v.trouble.isNotEmpty()) Text(v.trouble, color = Palette.Warn)
-        Keys { Key("Закончить") { finishTalk() } }
+        Keys { Key("Закончить") { enough() } }
     }
 
     @Composable

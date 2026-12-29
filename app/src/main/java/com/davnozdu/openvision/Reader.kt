@@ -82,6 +82,9 @@ class Reader(private val context: Context) {
         } finally { folder.deleteRecursively() }
     }
 
+    /** KOReader as it is, with nothing asked of it. */
+    fun front(): Intent? = program?.let { context.packageManager.getLaunchIntentForPackage(it) }
+
     /** Any book of KOReader: [name] to find and read, empty for the last one, null to talk about what is being read.
      * [voice]: null leaves the one it has, empty is the usual one of KOReader. */
     fun request(name: String?, voice: String? = null): Intent? = program?.also { if (!name.isNullOrEmpty()) asked = name }?.let { context.packageManager.getLaunchIntentForPackage(it) }
