@@ -92,6 +92,12 @@ class KeptTest {
         for (p in listOf("Что это?", "Что передо мной?", "Сделай фото и скажи, что это за здание", "Какая это порода?")) assertFalse(p, LocalCommand.letters(p))
     }
 
+    @Test fun aSignIsTranslatedByThePhone() {
+        for (p in listOf("Переведи вывеску", "Рая, переведи, что здесь написано", "Переведи это объявление, пожалуйста", "Посмотри и переведи табличку", "Переведи на русский, что на двери написано", "Переведи письмо с чешского", "Переведи"))
+            assertTrue(p, LocalCommand.translates(p))
+        for (p in listOf("Переведи меню и посоветуй", "Переведи сто крон в евро", "Переведи на чешский: добрый день", "Прочитай вывеску", "Переведи деньги маме")) assertFalse(p, LocalCommand.translates(p))
+    }
+
     @Test fun theTextAloneIsEnoughOnlyForItsWords() {
         for (p in listOf("Прочитай, что здесь написано", "Что здесь написано?", "Прочитай вывеску", "Что на ноутбуке написано?", "Что написано на двери?")) { assertTrue(p, LocalCommand.recites(p)); assertTrue(p, LocalCommand.onlyWords(p)) }
         for (p in listOf("Переведи вывеску", "Прочитай меню и переведи")) { assertFalse(p, LocalCommand.recites(p)); assertTrue(p, LocalCommand.onlyWords(p)) }

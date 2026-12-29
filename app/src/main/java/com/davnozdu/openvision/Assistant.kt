@@ -2,6 +2,7 @@ package com.davnozdu.openvision
 
 import android.content.Context
 import android.media.AudioManager
+import android.net.ConnectivityManager
 import android.os.SystemClock
 import android.util.Log
 import com.davnozdu.openvision.camera.CameraException
@@ -13,6 +14,7 @@ import com.davnozdu.openvision.camera.VideoRecorder
 import com.davnozdu.openvision.live.AvcTranscoder
 import com.davnozdu.openvision.live.Broadcast
 import com.davnozdu.openvision.llm.LlmClient
+import com.davnozdu.openvision.sight.Reading
 import com.davnozdu.openvision.sight.TextReader
 import com.davnozdu.openvision.speech.Dictaphone
 import com.davnozdu.openvision.speech.Ear
@@ -49,6 +51,7 @@ import com.davnozdu.openvision.text.Verdict
 import com.davnozdu.openvision.text.Whom
 import com.davnozdu.openvision.text.Wording
 import com.davnozdu.openvision.text.Written
+import com.davnozdu.openvision.translate.Bridge
 import com.davnozdu.openvision.translate.Lang
 import com.davnozdu.openvision.translate.Translator
 import com.davnozdu.openvision.translate.TranslatorModel
@@ -1482,7 +1485,9 @@ class Assistant(
 
     private suspend fun converse(question: String, photo: Photo? = null, note: String = "", onText: (String) -> Unit) {
         askedAt = SystemClock.elapsedRealtime()
-        if (noKey()) return
+        // A sign is translated on the phone, without any AI.
+        val alone = !settings.ready && photo != null && signs(question)
+        if (!alone && noKey()) return
         tools.phone.heard(question)
         val talk = startedAt
         try {
@@ -1502,10 +1507,12 @@ class Assistant(
         turn += if (shown != null && whole) {
             val seen = see(question, shown)
             if (seen.said.isNotEmpty()) {
-                onText("Читаю: ${seen.said}")
-                if (talk == startedAt) { history += image(question, shown, true); history += LlmClient.message("assistant", "На снимке написано: «${seen.said}»"); trimHistory() }
+                onText((if (seen.original.isEmpty()) "Читаю: " else "Перевод: ") + seen.said)
+                val answer = if (seen.original.isEmpty()) "На снимке написано: «${seen.said}»" else "На снимке написано: «${seen.original}». Перевод: «${seen.said}»"
+                if (talk == startedAt) { history += image(question, shown, true); history += LlmClient.message("assistant", answer); trimHistory() }
                 return
             }
+            if (alone) { onText("Не смогла разобрать надпись. Подойдите ближе и попробуйте ещё раз."); return }
             read = about + seen.text
             val words = (if (note.isEmpty()) question else "$question\n\n[$note]") + read
             if (seen.jpeg == null) LlmClient.message("user", words) else LlmClient.image(words, seen.jpeg)
@@ -1620,8 +1627,28 @@ class Assistant(
         }
     }
 
-    /** What goes to the AI of a picture. [jpeg] null: the text that the phone has read stands for it; [said]: the AI is not needed at all. */
-    private class Seen(val jpeg: ByteArray?, val text: String = "", val said: String = "")
+    /** What goes to the AI of a picture. [jpeg] null: the text that the phone has read stands for it; [said]: the AI is not needed at all, and when it is
+     * a translation, [original] is what was read. */
+    private class Seen(val jpeg: ByteArray?, val text: String = "", val said: String = "", val original: String = "")
+
+    /** Whether the phone can translate by itself what is written there. */
+    private fun signs(question: String) = LocalCommand.translates(question) && settings.readText && TextReader.ready(context) && TranslatorModel.here(context)
+
+    private fun offline() = context.getSystemService(ConnectivityManager::class.java).activeNetwork == null
+
+    /** A sign or a label in a moment and without the cloud. A whole page goes to the AI, which also tells what matters in it; without the AI the phone does what it can. */
+    private suspend fun translated(found: Reading): Seen? {
+        val text = found.text(false)
+        val short = found.clear && text.length <= ALOUD_LETTERS
+        if (found.russian || found.certain.isEmpty() || !short && settings.ready && !offline()) return null
+        // One word may not tell its language: then it is that of the country.
+        val from = Lang.guess(text) ?: Lang.across(Lang.RU, settings.land)
+        if (from == Lang.RU) return null
+        return try {
+            val done = Translator.translate(context, text.take(Bridge.MOST), Lang.RU, from)
+            Seen(null, said = done.text + if (done.doubt) "\nЧисла лучше сверить с надписью." else "", original = text)
+        } catch (e: IOException) { Log.w(TAG, "the sign was not translated on the phone", e); null }
+    }
 
     /** The phone reads the text itself, but only when the text is what was asked about: «что это за здание» waits for nothing. */
     private suspend fun see(question: String, photo: Photo): Seen {
@@ -1632,6 +1659,7 @@ class Assistant(
         val look = if (settings.readText && TextReader.ready(context)) TextReader.look(context, photo) else null
         try {
             val found = look?.result(READING_MS)
+            if (found != null && signs(question)) translated(found)?.let { return sent(it, "translated by the phone") }
             if (found != null && found.clear) {
                 // «Читаю» is how one hears that it was read without the cloud. A whole page is not read out: the AI tells what it says.
                 if (found.russian && LocalCommand.recites(question) && found.text(false).length <= ALOUD_LETTERS) return sent(Seen(null, said = found.text(false)), "said by the phone")
