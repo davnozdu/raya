@@ -13,7 +13,7 @@ import kotlinx.coroutines.launch
 
 /** Gives the memory of a model back when nobody has asked it anything for [ms], not at once: the next question often comes soon, and
  * loading costs time and battery. When the phone itself runs short of memory it goes earlier. [shut] runs in [scope], the model's own thread. */
-class Idle(private val name: String, private val scope: CoroutineScope, private val shut: () -> Unit, private val ms: Long = 10 * 60_000L) {
+class Idle(private val name: String, private val scope: CoroutineScope, private val ms: Long = 10 * 60_000L, private val shut: () -> Unit) {
     private var job: Job? = null
 
     /** The model is in memory and was just of use. */

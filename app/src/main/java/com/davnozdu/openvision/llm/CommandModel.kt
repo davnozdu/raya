@@ -37,7 +37,7 @@ object CommandModel {
     private const val MOST_TOKENS = 96
     private val thread = Executors.newSingleThreadExecutor { Thread(it, "commands") }.asCoroutineDispatcher()
     private val free = Mutex()
-    private val idle = Idle(TAG, CoroutineScope(thread + SupervisorJob()), ::shut)
+    private val idle = Idle(TAG, CoroutineScope(thread + SupervisorJob()), shut = ::shut)
     @Volatile private var handle = 0L
     private var system = ""
 

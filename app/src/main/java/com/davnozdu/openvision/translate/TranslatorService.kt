@@ -31,7 +31,7 @@ import kotlinx.coroutines.withContext
 class TranslatorService : Service() {
     private val main = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val interpreter by lazy { Interpreter(applicationContext) }
-    private val idle by lazy { Idle("Translator", CoroutineScope(thread + SupervisorJob()), interpreter::shut, IDLE_MS) }
+    private val idle by lazy { Idle("Translator", CoroutineScope(thread + SupervisorJob()), IDLE_MS, interpreter::shut) }
     /** The last thing that each of them asked: a newer one takes its place. */
     private val work = HashMap<IBinder, Job>()
     private val door = Messenger(Handler(Looper.getMainLooper()) { hear(it); true })

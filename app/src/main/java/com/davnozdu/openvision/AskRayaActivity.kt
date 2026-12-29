@@ -59,6 +59,8 @@ class AskRayaActivity : ComponentActivity() {
             else -> return finish()
         }
         model.begin(runCatching { intent.getCharSequenceExtra(key)?.toString().orEmpty() }.getOrDefault(""))
+        // Only what stays on the phone begins by itself; before the text goes to the AI there is a button to be pressed.
+        if (savedInstanceState == null && intent.component?.className?.endsWith(".TranslateText") == true && model.atHome) model.translate()
         listenFirst = savedInstanceState == null && back != null && intent.getBooleanExtra(LISTEN, false)
         setContent { AppTheme { Ask() } }
     }

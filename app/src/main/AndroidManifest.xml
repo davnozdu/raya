@@ -78,6 +78,14 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <!-- One tap in the menu over a chosen text: the same window, and the translation begins by itself -->
+        <activity-alias android:name=".TranslateText" android:targetActivity=".AskRayaActivity" android:exported="true" android:label="Перевести">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
