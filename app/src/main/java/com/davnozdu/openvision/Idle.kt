@@ -11,9 +11,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-/** Gives the memory of a model back when nobody has asked it anything for ten minutes, not at once: the next question often comes soon, and
+/** Gives the memory of a model back when nobody has asked it anything for [ms], not at once: the next question often comes soon, and
  * loading costs time and battery. When the phone itself runs short of memory it goes earlier. [shut] runs in [scope], the model's own thread. */
-class Idle(private val name: String, private val scope: CoroutineScope, private val shut: () -> Unit) {
+class Idle(private val name: String, private val scope: CoroutineScope, private val shut: () -> Unit, private val ms: Long = 10 * 60_000L) {
     private var job: Job? = null
 
     /** The model is in memory and was just of use. */
@@ -21,13 +21,12 @@ class Idle(private val name: String, private val scope: CoroutineScope, private 
         watch(context)
         if (this !in all) all.add(this)
         job?.cancel()
-        job = scope.launch { delay(MS); Log.i("Idle", "$name was not needed for ten minutes"); shut() }
+        job = scope.launch { delay(ms); Log.i("Idle", "$name was not needed for ${ms / 1000} s"); shut() }
     }
 
     @Synchronized private fun now() { if (job?.isActive == true) { job?.cancel(); Log.i("Idle", "$name goes, the phone is short of memory"); scope.launch { shut() } } }
 
     private companion object {
-        const val MS = 10 * 60_000L
         val all = CopyOnWriteArrayList<Idle>()
         var watching = false
 

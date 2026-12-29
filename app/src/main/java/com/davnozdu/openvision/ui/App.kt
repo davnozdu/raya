@@ -11,6 +11,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
@@ -32,9 +33,11 @@ data class GlassesStatus(val ready: Boolean, val text: String)
 private enum class Tab(val title: String, val icon: ImageVector) { VOICE("Голос", Icons.Voice), NOTES("Заметки", Icons.Note), MEMORY("Память", Icons.Memory), HISTORY("История", Icons.History), SETTINGS("Настройки", Icons.Settings) }
 
 @Composable
-fun App(state: AssistantState, glasses: GlassesStatus, actions: Actions) {
+fun App(state: AssistantState, glasses: GlassesStatus, actions: Actions, asked: Page? = null, shown: () -> Unit = {}) {
     var tab by rememberSaveable { mutableStateOf(Tab.VOICE) }
     var page by rememberSaveable { mutableStateOf(Page.ROOT) }
+    // Another app has led here.
+    LaunchedEffect(asked) { if (asked != null) { tab = Tab.SETTINGS; page = asked; shown() } }
     BackHandler(tab != Tab.VOICE) { if (tab == Tab.SETTINGS && page != Page.ROOT) page = Page.ROOT else tab = Tab.VOICE }
     Scaffold(bottomBar = {
         NavigationBar(containerColor = Palette.Card) {

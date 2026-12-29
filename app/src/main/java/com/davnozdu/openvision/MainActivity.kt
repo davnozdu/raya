@@ -22,6 +22,7 @@ import com.davnozdu.openvision.ui.Actions
 import com.davnozdu.openvision.ui.App
 import com.davnozdu.openvision.ui.AppTheme
 import com.davnozdu.openvision.ui.GlassesStatus
+import com.davnozdu.openvision.ui.Page
 import com.meta.wearable.dat.core.Wearables
 import com.meta.wearable.dat.core.selectors.AutoDeviceSelector
 import com.meta.wearable.dat.core.types.Permission
@@ -37,6 +38,8 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private var glasses by mutableStateOf("Нет разрешения Bluetooth")
     private var glassesReady by mutableStateOf(false)
+    /** The page of the settings that is to be shown at once. */
+    private var page by mutableStateOf<Page?>(null)
     private var watching: Job? = null
     private var invocations: VoiceInvocationsStream? = null
     private var listenAtOnce = false
@@ -84,10 +87,11 @@ class MainActivity : ComponentActivity() {
             { startActivity(Intent(this, ScoutActivity::class.java)) },
             { startActivity(Intent(this, HolidayActivity::class.java)) }, { startActivity(Intent(this, StoryActivity::class.java)) })
         if (savedInstanceState == null && isVoiceInvocationsIntent(intent)) called()
+        if (savedInstanceState == null) lead(intent)
         setContent {
             AppTheme {
                 val state by Assistant.state.collectAsStateWithLifecycle()
-                App(state, GlassesStatus(glassesReady, glasses), actions)
+                App(state, GlassesStatus(glassesReady, glasses), actions, page) { page = null }
             }
         }
     }
@@ -96,7 +100,11 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (isVoiceInvocationsIntent(intent)) called()
+        lead(intent)
     }
+
+    /** The keyboard sends its owner to the page of the translator when there is none on the phone yet. */
+    private fun lead(intent: Intent) { if (intent.getBooleanExtra("com.davnozdu.openvision.TRANSLATOR", false)) page = Page.TRANSLATOR }
 
     override fun onDestroy() { invocations?.close(); super.onDestroy() }
 

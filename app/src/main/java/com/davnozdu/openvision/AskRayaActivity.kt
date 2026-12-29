@@ -29,6 +29,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.ViewModelProvider
+import com.davnozdu.openvision.translate.Lang
 import com.davnozdu.openvision.ui.AppTheme
 import com.davnozdu.openvision.ui.Icons
 import com.davnozdu.openvision.ui.Keys
@@ -133,7 +134,7 @@ class AskRayaActivity : ComponentActivity() {
             if (showContact && !m.privately) ContactField(m.contact) { m.contact = it }
             Text((if (m.speak) "Рая прочитает вслух каждый ответ." else "Вслух Рая ответит, только если спросить голосом.") +
                 (if (m.privately) " В архив ничего не запишется." else ""), color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
-            Text(if (m.ready) "Текст и вопрос получит ${m.provider.title}, когда вы нажмёте кнопку." else "Сначала подключите ${m.provider.title} в настройках Раи.",
+            Text(if (m.ready) (if (m.atHome && m.source.isNotBlank()) "Переводит сам телефон. Остальное получит ${m.provider.title}, когда вы нажмёте кнопку." else "Текст и вопрос получит ${m.provider.title}, когда вы нажмёте кнопку.") else "Сначала подключите ${m.provider.title} в настройках Раи.",
                 color = if (m.ready) Palette.Muted else Palette.Warn, style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -146,7 +147,7 @@ class AskRayaActivity : ComponentActivity() {
         if (m.source.length > AskModel.MOST) Text("Сократите текст до 24 000 символов.", color = Palette.Warn)
         Keys {
             val can = m.fits && m.source.isNotBlank() && m.ears.isEmpty()
-            FilledTonalButton(onClick = { m.translate() }, enabled = can) { Text("Перевести") }
+            FilledTonalButton(onClick = { m.translate() }, enabled = m.translatable && m.source.isNotBlank() && m.ears.isEmpty()) { Text(if (m.into == Lang.RU) "Перевести" else "Перевести на ${m.into.into}") }
             FilledTonalButton(onClick = { m.gist() }, enabled = can) { Text("В чём суть?") }
             FilledTonalButton(onClick = { m.reply() }, enabled = can) { Text("Написать ответ") }
         }

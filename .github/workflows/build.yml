@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v5
-      - run: mkdir -p native-libs/arm64-v8a/llama && touch native-libs/arm64-v8a/libtinyasr.a native-libs/arm64-v8a/llama/libllama.a
+      - run: mkdir -p native-libs/arm64-v8a/llama && mkdir -p native-libs/translator/arm64-v8a && touch native-libs/arm64-v8a/libtinyasr.a native-libs/arm64-v8a/llama/libllama.a native-libs/translator/arm64-v8a/libllama.so
       - run: ./gradlew testDebugUnitTest --stacktrace
   module:
     needs: test
@@ -53,6 +53,7 @@ jobs:
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/29.0.14206865"
           [ -d "$ANDROID_NDK_HOME" ] || yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;29.0.14206865" >/dev/null
           tools/build_llama.sh
+      - run: tools/fetch_translator.sh
       - run: tools/fetch_models.sh
         env: { GH_TOKEN: '${{ github.token }}' }
       - name: Build the signed APK

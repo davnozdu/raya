@@ -45,6 +45,7 @@
     <!-- «Открой …»: the apps with an icon, by their names -->
     <queries>
         <package android:name="com.davnozdu.supertonic.tts.fork" />
+        <package android:name="io.github.davnozdu.dictator" />
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -58,6 +59,10 @@
         android:label="@string/app_name"
         android:usesCleartextTraffic="true"
         android:theme="@style/Theme.OpenVision">
+
+        <!-- The neural unit and the graphics of the phone, for the translator; without them it uses the processor -->
+        <uses-native-library android:name="libcdsprpc.so" android:required="false" />
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
 
         <!-- Both stay 0 while the glasses are in Developer Mode -->
         <meta-data android:name="com.meta.wearable.mwdat.APPLICATION_ID" android:value="${mwdat_application_id}" />
@@ -126,6 +131,8 @@
         <service android:name=".tools.NotificationReader" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
         </service>
+        <!-- Checks by the key who asks: Raya herself or the keyboard of her owner. A process of its own, see there. -->
+        <service android:name=".translate.TranslatorService" android:exported="true" android:process=":translate" />
         <service android:name=".BackupJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".UpdateJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <service android:name=".SignInService" android:exported="false" android:foregroundServiceType="shortService" />

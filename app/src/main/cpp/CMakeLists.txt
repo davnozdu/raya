@@ -26,3 +26,16 @@ target_compile_options(commands PRIVATE -O3 -Wall)
 target_link_libraries(commands PRIVATE -Wl,--start-group "${LLAMA}/libllama.a" "${LLAMA}/libggml.a" "${LLAMA}/libggml-cpu.a" "${LLAMA}/libggml-base.a" -Wl,--end-group m log)
 set_target_properties(commands PROPERTIES LINKER_LANGUAGE CXX)
 target_link_options(commands PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,--exclude-libs,ALL")
+
+# Fetched before Gradle by tools/fetch_translator.sh: llama.cpp as its authors build it for the neural unit of Snapdragon. The other files of it are
+# loaded by these; Gradle packs the whole folder, see build.gradle.kts.
+set(TRANSLATOR "${CMAKE_CURRENT_LIST_DIR}/../../../../native-libs/translator")
+if(NOT EXISTS "${TRANSLATOR}/${ANDROID_ABI}/libllama.so")
+    message(FATAL_ERROR "libllama.so not found, run tools/fetch_translator.sh first")
+endif()
+add_library(translator SHARED translator_jni.c translator.c)
+target_include_directories(translator PRIVATE "${TRANSLATOR}-include")
+target_compile_options(translator PRIVATE -O3 -Wall)
+# As flags and not as files, or Gradle would pack them twice.
+target_link_libraries(translator PRIVATE "-L${TRANSLATOR}/${ANDROID_ABI}" -lllama -lggml -lggml-base log)
+target_link_options(translator PRIVATE "-Wl,-z,max-page-size=16384")

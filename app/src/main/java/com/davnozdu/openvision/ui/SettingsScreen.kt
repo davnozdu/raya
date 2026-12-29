@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -86,6 +87,10 @@ import com.davnozdu.openvision.text.ModelAnswer
 import com.davnozdu.openvision.text.Wording
 import com.davnozdu.openvision.speech.NativeTts
 import com.davnozdu.openvision.speech.PreciseModel
+import com.davnozdu.openvision.speech.Weights
+import com.davnozdu.openvision.translate.Lang
+import com.davnozdu.openvision.translate.Translator
+import com.davnozdu.openvision.translate.TranslatorModel
 import com.davnozdu.openvision.tools.Access
 import java.io.IOException
 import kotlin.math.roundToInt
@@ -95,7 +100,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import org.json.JSONException
 
-enum class Page(val title: String) { ROOT("Настройки"), AI("Искусственный интеллект"), GLASSES("Очки"), LIVE("Прямой эфир"), HOME("Умный дом"), CATALOGS("Каталоги книг"), TALK("Разговор"), HEARING("Распознавание речи"), SOUND("Музыка и передачи"), GESTURES("Вызов касанием"), VOICE("Голос помощника"), SEARCH("Поиск в интернете"), PHONE("Доступ к телефону"), COMMANDS("Быстрые команды"), HISTORY("История разговоров"), ABOUT_ME("О вас"), BACKUP("Резервная копия") }
+enum class Page(val title: String) { ROOT("Настройки"), AI("Искусственный интеллект"), GLASSES("Очки"), LIVE("Прямой эфир"), HOME("Умный дом"), CATALOGS("Каталоги книг"), TALK("Разговор"), HEARING("Распознавание речи"), TRANSLATOR("Переводчик"), SOUND("Музыка и передачи"), GESTURES("Вызов касанием"), VOICE("Голос помощника"), SEARCH("Поиск в интернете"), PHONE("Доступ к телефону"), COMMANDS("Быстрые команды"), HISTORY("История разговоров"), ABOUT_ME("О вас"), BACKUP("Резервная копия") }
 
 @Composable
 fun SettingsScreen(page: Page, open: (Page) -> Unit, glasses: GlassesStatus, actions: Actions) {
@@ -116,6 +121,7 @@ fun SettingsScreen(page: Page, open: (Page) -> Unit, glasses: GlassesStatus, act
                 Page.CATALOGS -> Catalogs(settings)
                 Page.TALK -> Talk(settings)
                 Page.HEARING -> Hearing(settings)
+                Page.TRANSLATOR -> Interpreting()
                 Page.SOUND -> Sound(settings)
                 Page.GESTURES -> Gestures(settings)
                 Page.VOICE -> Voice(settings)
@@ -134,7 +140,7 @@ fun SettingsScreen(page: Page, open: (Page) -> Unit, glasses: GlassesStatus, act
                     Field("О вас и ваших пожеланиях", settings.about, lines = 6) { settings.about = it }
                 }
             }
-            if (page != Page.ROOT && page != Page.SOUND && page != Page.GESTURES && page != Page.COMMANDS && page != Page.LIVE && page != Page.HOME && page != Page.CATALOGS && page != Page.BACKUP) Note("Изменения подействуют при следующем включении помощника.")
+            if (page != Page.ROOT && page != Page.SOUND && page != Page.GESTURES && page != Page.COMMANDS && page != Page.LIVE && page != Page.HOME && page != Page.CATALOGS && page != Page.BACKUP && page != Page.TRANSLATOR) Note("Изменения подействуют при следующем включении помощника.")
         }
     }
 }
@@ -171,6 +177,8 @@ private fun Root(settings: Settings, glasses: GlassesStatus, open: (Page) -> Uni
         Item(Icons.Mic, "Разговор", if (settings.wakeRequired) settings.wakePhrases.substringBefore(',').trim().replaceFirstChar { it.uppercaseChar() } else "Без обращения") { open(Page.TALK) }
         Divider()
         Item(Icons.Mic, "Распознавание речи", if (!PreciseModel.here(LocalContext.current)) "Обычное" else if (settings.precise) "Точное" else "Точное выключено") { open(Page.HEARING) }
+        Divider()
+        Item(Icons.Translate, "Переводчик", if (TranslatorModel.here(LocalContext.current)) "На телефоне" else "Через ИИ") { open(Page.TRANSLATOR) }
         Divider()
         Item(Icons.Speaker, "Голос помощника", NativeTts.VOICES.getOrNull(settings.voice)?.second.orEmpty()) { open(Page.VOICE) }
     }
@@ -789,21 +797,58 @@ private fun Talk(settings: Settings) {
 
 @Composable
 private fun Hearing(settings: Settings) {
-    val context = LocalContext.current
-    val state by PreciseModel.state.collectAsState()
-    var removed by remember { mutableIntStateOf(0) }
-    val here = remember(state, removed) { PreciseModel.here(context) }
-    val busy = state.startsWith("Начинаю") || state.startsWith("Скачиваю") || state.startsWith("Проверяю")
     Note("Обычное распознавание пишет слова сразу, пока вы говорите. Точное слушает законченную фразу ещё раз целиком и исправляет ошибки. Оно особенно помогает при быстрой речи и диктовке, ответ начнётся чуть позже.")
-    if (here) {
+    Fetched(PreciseModel, "Скачать точную модель") {
         Card { Toggle("Точное распознавание", settings.precise) { settings.precise = it } }
-        Note("Размер: ${PreciseModel.SIZE / 1_000_000} МБ. Работает без интернета и только по-русски, английские названия тоже пишет. Простые команды и переводчик обходятся обычным.")
-        OutlinedButton({ PreciseModel.remove(context); removed++ }, Modifier.fillMaxWidth()) { Text("Удалить модель") }
+        Note("Размер: ${PreciseModel.size / 1_000_000} МБ. Работает без интернета и только по-русски, английские названия тоже пишет. Простые команды и переводчик обходятся обычным.")
+    }
+}
+
+/** A big model that is fetched by a button. [content] stands there once it is on the phone. */
+@Composable
+private fun Fetched(model: Weights, title: String, content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val state by model.state.collectAsState()
+    var removed by remember { mutableIntStateOf(0) }
+    val here = remember(state, removed) { model.here(context) }
+    val busy = state.startsWith("Начинаю") || state.startsWith("Скачиваю") || state.startsWith("Проверяю")
+    if (here) {
+        content()
+        OutlinedButton({ model.remove(context); removed++ }, Modifier.fillMaxWidth()) { Text("Удалить модель") }
     } else {
-        Button({ PreciseModel.fetch(context.applicationContext) }, Modifier.fillMaxWidth(), enabled = !busy) { Text("Скачать точную модель (${PreciseModel.SIZE / 1_000_000} МБ)") }
+        Button({ model.fetch(context.applicationContext) }, Modifier.fillMaxWidth(), enabled = !busy) { Text("$title (${if (model.size < 1_000_000_000) "${model.size / 1_000_000} МБ" else "%.2f ГБ".format(model.size / 1e9)})") }
         Note("Скачивается один раз, лучше по Wi-Fi. Не закрывайте программу, пока идёт загрузка. Если связь прервётся, она продолжится с того же места.")
     }
     if (state.isNotEmpty()) Text(state, Modifier.padding(horizontal = 4.dp))
+}
+
+@Composable
+private fun Interpreting() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    Note("Телефон переводит сам, без интернета: русский, чешский, английский, немецкий и нидерландский. Текст никуда не отправляется. Им пользуются кнопка «Перевести» в окне вопроса и клавиатура «Диктатор».")
+    Fetched(TranslatorModel, "Скачать переводчик") {
+        var text by remember { mutableStateOf("") }
+        var result by remember { mutableStateOf("") }
+        var about by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+        val settings = remember { Settings(context) }
+        OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), label = { Text("Проверить на своём тексте") }, shape = RoundedCornerShape(16.dp), maxLines = 5)
+        Button({
+            busy = true; result = ""; about = ""
+            scope.launch {
+                val began = System.nanoTime()
+                try {
+                    val done = Translator.translate(context, text, Lang.across(Lang.guess(text) ?: Lang.EN, settings.land)) { result = it }
+                    result = done.text
+                    about = "%.1f с".format((System.nanoTime() - began) / 1e9) + (if (done.unit.isEmpty()) "" else ", ${done.unit}") + if (done.doubt) ". Сверьте числа: они отличаются." else ""
+                } catch (e: IOException) { about = e.message.orEmpty() } finally { busy = false }
+            }
+        }, Modifier.fillMaxWidth(), enabled = !busy && text.isNotBlank()) { Text(if (busy) "Перевожу…" else "Перевести") }
+        if (result.isNotEmpty()) SelectionContainer { Text(result, Modifier.padding(horizontal = 4.dp)) }
+        if (about.isNotEmpty()) Note(about)
+        Note("С русского переводит на язык страны, где вы сейчас, с остальных на русский. Первый перевод ждёт несколько секунд, пока модель загружается. Память она занимает, только пока переводит, и через пару минут её отдаёт.")
+    }
 }
 
 @Composable

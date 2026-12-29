@@ -41,7 +41,17 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+    // From tools/fetch_translator.sh
+    sourceSets["main"].jniLibs.srcDir("../native-libs/translator")
+    packaging {
+        resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+        jniLibs {
+            // The neural unit reads its part of the engine from a file, not out of the APK.
+            useLegacyPackaging = true
+            // It is not for the phone's processor, and its strip does not know it.
+            keepDebugSymbols += "**/libggml-htp-*.so"
+        }
+    }
 }
 
 dependencies {
