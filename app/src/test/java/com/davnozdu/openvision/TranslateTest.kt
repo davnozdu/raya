@@ -84,8 +84,8 @@ class TranslateTest {
         for (text in listOf("Ты где?", "Можешь перезвонить?", "Пришли мне счёт", "Спасибо тебе", "Где твоя квартира?", "Скинь номер", "Когда придёшь?"))
             assertEquals(text, Manner.FAMILIAR, Manner.of(text))
         for (text in listOf("Я буду через 15 минут", "Гости уже пришли", "Лишь бы не дождь", "Номер есть в интернете", "Билет на планете", "Вы где? Ты где?", "Мы в кабинете", "Выход слева", "Цена есть на сайте", "Он был в защите", "Машина в кредите"))
-        assertEquals(Manner.FAMILIAR, Manner.of("Посмотри номер на сайте"))
             assertNull(text, Manner.of(text))
+        assertEquals(Manner.FAMILIAR, Manner.of("Посмотри номер на сайте"))
     }
 
     @Test fun `tells the model of it only where it errs`() {
