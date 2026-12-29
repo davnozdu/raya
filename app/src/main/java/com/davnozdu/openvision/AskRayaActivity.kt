@@ -43,12 +43,14 @@ class AskRayaActivity : ComponentActivity() {
         var source by remember { mutableStateOf(initial) }
         var question by remember { mutableStateOf("") }
         var answer by remember { mutableStateOf("") }
+        var pasteError by remember { mutableStateOf(false) }
         var busy by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
         val focus = LocalFocusManager.current
         val provider = remember { settings.provider }
         val ready = remember { settings.answers(provider.id) }
-        val valid = ready && !busy && source.length <= 24000 && question.length <= 2000
+        val valid = ready && !busy && source.length <= 24000 && question.length <= 2000 &&
+            !source.contains("dictator://clipboard/") && !question.contains("dictator://clipboard/")
         fun ask(task: String) {
             if (!valid || settings.providerId != provider.id) return
             focus.clearFocus()
@@ -80,6 +82,17 @@ class AskRayaActivity : ComponentActivity() {
             }
             OutlinedTextField(source, { source = it }, Modifier.fillMaxWidth(), enabled = !busy,
                 label = { Text("Письмо или сообщение") }, minLines = 2, maxLines = 6)
+            TextButton(enabled = !busy, onClick = {
+                val text = runCatching {
+                    val clip = getSystemService(android.content.ClipboardManager::class.java)?.primaryClip
+                    if (clip == null || clip.itemCount == 0 ||
+                        clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true
+                    ) null else clip.getItemAt(0).text?.toString()
+                }.getOrNull()
+                pasteError = text.isNullOrBlank() || text.contains("dictator://clipboard/")
+                if (!pasteError) source = listOf(source, text.orEmpty()).filter { it.isNotBlank() }.joinToString("\n")
+            }) { Text("Вставить из буфера") }
+            if (pasteError) Text("В буфере нет доступного текста.", color = Palette.Warn)
             Text(if (ready) "По нажатию кнопки текст и задание получит ${provider.title}."
                 else "Сначала подключите ${provider.title} в настройках Раи.", color = Palette.Muted)
             if (source.length > 24000) Text("Сократите текст до 24 000 символов.", color = Palette.Warn)
