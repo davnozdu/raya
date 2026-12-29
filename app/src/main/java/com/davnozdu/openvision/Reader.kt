@@ -2,11 +2,13 @@ package com.davnozdu.openvision
 
 import android.content.ActivityNotFoundException
 import android.content.ClipData
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.provider.MediaStore
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.davnozdu.openvision.speech.Skaz
@@ -61,9 +63,28 @@ class Reader(private val context: Context) {
         said?.getString("voice")?.ifEmpty { null } ?: voice
     } catch (e: IllegalArgumentException) { Log.i(TAG, "Skaz has no such door", e); voice } catch (e: SecurityException) { Log.i(TAG, "Skaz does not answer", e); voice }
 
+    /** A book from a catalogue: it goes to Download/Raya, where KOReader finds it the next time, and is read from the start. */
+    suspend fun downloaded(book: Opds.Book, voice: String): Intent = withContext(Dispatchers.IO) {
+        val to = program ?: throw IOException("KOReader не найден")
+        val folder = File(context.cacheDir, "catalog").apply { deleteRecursively() }
+        val file = Opds.download(book, folder)
+        try {
+            val type = if (file.name.endsWith(".epub")) "application/epub+zip" else if (file.name.endsWith(".zip")) "application/zip" else "application/fb2"
+            val all = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+            val row = ContentValues().apply { put(MediaStore.Downloads.DISPLAY_NAME, file.name); put(MediaStore.Downloads.MIME_TYPE, type); put(MediaStore.Downloads.RELATIVE_PATH, "Download/Raya"); put(MediaStore.Downloads.IS_PENDING, 1) }
+            val uri = context.contentResolver.insert(all, row) ?: throw IOException("Книга не сохранилась")
+            try {
+                (context.contentResolver.openOutputStream(uri) ?: throw IOException("Книга не сохранилась")).use { out -> file.inputStream().use { it.copyTo(out) } }
+                context.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            } catch (e: IOException) { context.contentResolver.delete(uri, null, null); throw e }
+            Intent(Intent.ACTION_VIEW).setPackage(to).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("raya_read", "1").putExtra("raya_voice", voice)
+        } finally { folder.deleteRecursively() }
+    }
+
     /** Any book of KOReader: [name] to find and read, empty for the last one, null to talk about what is being read.
      * [voice]: null leaves the one it has, empty is the usual one of KOReader. */
-    fun request(name: String?, voice: String? = null): Intent? = program?.let { context.packageManager.getLaunchIntentForPackage(it) }
+    fun request(name: String?, voice: String? = null): Intent? = program?.also { if (!name.isNullOrEmpty()) asked = name }?.let { context.packageManager.getLaunchIntentForPackage(it) }
         ?.apply { if (name == null) putExtra("raya_call", "1") else { putExtra("raya_book", name); voice?.let { putExtra("raya_voice", it) } } }
         // Another request each time, even when the book is on the screen already.
         ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -73,6 +94,8 @@ class Reader(private val context: Context) {
 
     companion object {
         private const val TAG = "Reader"
+        /** The name of the book that KOReader was asked for: it answers only that there is none. */
+        @Volatile var asked = ""
         private val PROGRAMS = listOf("org.koreader.launcher", "org.koreader.launcher.fdroid")
 
         fun back(intent: Intent?, referrer: Uri?): Back? {

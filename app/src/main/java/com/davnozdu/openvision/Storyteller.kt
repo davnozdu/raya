@@ -16,9 +16,12 @@ import com.davnozdu.openvision.tools.Player
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONException
 import org.json.JSONObject
@@ -110,10 +113,13 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
     private suspend fun discuss(book: Reader.Back, from: Step) {
         view.update { it.copy(title = book.title) }
         if (book.missing) {
-            say(BookTalk.MISSING)
-            val name = listen(9_000)
-            val order = if (name == null) null else reader.request(name, if (settings.storyVoiceAll) settings.storyVoice else "")
-            if (order == null) { say(BookTalk.GIVEN_UP); step(Step.WAITING) } else view.update { it.copy(step = Step.THINKING, order = order) }
+            val name = Reader.asked
+            if (settings.catalogs.isEmpty() || name.isEmpty()) {
+                say(BookTalk.MISSING)
+                val again = listen(9_000)
+                val order = if (again == null) null else reader.request(again, bookVoice)
+                if (order == null) { say(BookTalk.GIVEN_UP); step(Step.WAITING) } else view.update { it.copy(step = Step.THINKING, order = order) }
+            } else fetch(name)
             return
         }
         if (from == Step.SPEAKING) say(BookTalk.HELLO)
@@ -144,6 +150,47 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
             val reply = aloud(BookTalk.prompt(book.title, book.percent, book.heard, settings.about), null)
             if (reply.content.isBlank()) { history.removeAt(history.lastIndex); say("Не расслышала. Повторите, пожалуйста.") } else history += LlmClient.message("assistant", reply.content)
         }
+    }
+
+    private val bookVoice get() = if (settings.storyVoiceAll) settings.storyVoice else ""
+
+    /** Looks for the book in the catalogues of the owner; nothing is downloaded without a yes. */
+    private suspend fun fetch(name: String) {
+        say(BookTalk.SEARCHING)
+        var asked = name
+        repeat(2) { round ->
+            step(Step.THINKING)
+            val (found, trouble) = seek(asked)
+            if (found.isEmpty() && trouble.isNotEmpty()) { view.update { it.copy(trouble = trouble) }; say("$trouble."); step(Step.WAITING); return }
+            for ((i, book) in found.take(3).withIndex()) {
+                say(BookTalk.offer(book.title, book.author, i == 0))
+                var heard = listen(9_000)
+                if (heard != null && BookTalk.takes(heard) == null && Story.wish(heard) != Wish.ENOUGH) { say("Скачать эту книгу?"); heard = listen(9_000) }
+                if (heard == null || Story.wish(heard) == Wish.ENOUGH) { say("Хорошо, не скачиваю."); view.value = View(); return }
+                if (BookTalk.takes(heard) != true) continue
+                say(BookTalk.LOADING)
+                step(Step.THINKING)
+                val order = try { reader.downloaded(book, bookVoice) } catch (e: IOException) { Log.w(TAG, "the book does not come", e); say((e.message ?: "Книга не скачалась") + "."); continue }
+                view.update { it.copy(step = Step.TALE, said = "", order = order) }
+                return
+            }
+            if (round == 0) { say(BookTalk.NOWHERE); asked = listen(9_000) ?: run { step(Step.WAITING); return } }
+        }
+        say(BookTalk.GIVEN_UP)
+        step(Step.WAITING)
+    }
+
+    /** What was found, and what went wrong when nothing was. All catalogues are asked at once. */
+    private suspend fun seek(asked: String): Pair<List<Opds.Book>, String> = withContext(Dispatchers.IO) {
+        suspend fun everywhere(query: String, wanted: String) = coroutineScope {
+            settings.catalogs.map { c -> async { try { Opds.find(c, query, wanted) to "" } catch (e: IOException) { Log.w(TAG, "a catalogue does not answer", e); emptyList<Opds.Book>() to (e.message ?: "Каталог не отвечает") } } }.awaitAll()
+                .let { all -> Opds.rank(wanted, all.flatMap { it.first }) to (all.map { it.second }.firstOrNull { it.isNotEmpty() && all.none { a -> a.second.isEmpty() } } ?: "") }
+        }
+        val plain = everywhere(asked, asked)
+        if (plain.first.isNotEmpty()) return@withContext plain
+        val said = try { withTimeoutOrNull(12_000) { settings.client(false).reply(listOf(LlmClient.message("system", BookTalk.TITLE), LlmClient.message("user", asked)), null) {} }?.content.orEmpty() } catch (e: IOException) { "" } catch (e: org.json.JSONException) { "" } catch (e: IllegalStateException) { "" }
+        val title = said.lineSequence().firstOrNull { it.isNotBlank() }?.substringBefore('|')?.trim(' ', '«', '»', '"', '.')?.take(120).orEmpty()
+        if (title.isEmpty()) plain else everywhere(title, title)
     }
 
     private fun tale(from: Reader.Back) = lead {

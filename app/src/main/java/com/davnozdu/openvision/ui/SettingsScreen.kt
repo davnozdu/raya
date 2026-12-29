@@ -69,6 +69,7 @@ import com.davnozdu.openvision.GestureService
 import com.davnozdu.openvision.Headphones
 import com.davnozdu.openvision.History
 import com.davnozdu.openvision.Lessons
+import com.davnozdu.openvision.Opds
 import com.davnozdu.openvision.Settings
 import com.davnozdu.openvision.SignInService
 import com.davnozdu.openvision.SmartHome
@@ -88,11 +89,13 @@ import com.davnozdu.openvision.speech.PreciseModel
 import com.davnozdu.openvision.tools.Access
 import java.io.IOException
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import org.json.JSONException
 
-enum class Page(val title: String) { ROOT("Настройки"), AI("Искусственный интеллект"), GLASSES("Очки"), LIVE("Прямой эфир"), HOME("Умный дом"), TALK("Разговор"), HEARING("Распознавание речи"), SOUND("Музыка и передачи"), GESTURES("Вызов касанием"), VOICE("Голос помощника"), SEARCH("Поиск в интернете"), PHONE("Доступ к телефону"), COMMANDS("Быстрые команды"), HISTORY("История разговоров"), ABOUT_ME("О вас"), BACKUP("Резервная копия") }
+enum class Page(val title: String) { ROOT("Настройки"), AI("Искусственный интеллект"), GLASSES("Очки"), LIVE("Прямой эфир"), HOME("Умный дом"), CATALOGS("Каталоги книг"), TALK("Разговор"), HEARING("Распознавание речи"), SOUND("Музыка и передачи"), GESTURES("Вызов касанием"), VOICE("Голос помощника"), SEARCH("Поиск в интернете"), PHONE("Доступ к телефону"), COMMANDS("Быстрые команды"), HISTORY("История разговоров"), ABOUT_ME("О вас"), BACKUP("Резервная копия") }
 
 @Composable
 fun SettingsScreen(page: Page, open: (Page) -> Unit, glasses: GlassesStatus, actions: Actions) {
@@ -110,6 +113,7 @@ fun SettingsScreen(page: Page, open: (Page) -> Unit, glasses: GlassesStatus, act
                 Page.GLASSES -> Glasses(settings, glasses, actions)
                 Page.LIVE -> Live(settings)
                 Page.HOME -> Home(settings)
+                Page.CATALOGS -> Catalogs(settings)
                 Page.TALK -> Talk(settings)
                 Page.HEARING -> Hearing(settings)
                 Page.SOUND -> Sound(settings)
@@ -130,7 +134,7 @@ fun SettingsScreen(page: Page, open: (Page) -> Unit, glasses: GlassesStatus, act
                     Field("О вас и ваших пожеланиях", settings.about, lines = 6) { settings.about = it }
                 }
             }
-            if (page != Page.ROOT && page != Page.SOUND && page != Page.GESTURES && page != Page.COMMANDS && page != Page.LIVE && page != Page.HOME && page != Page.BACKUP) Note("Изменения подействуют при следующем включении помощника.")
+            if (page != Page.ROOT && page != Page.SOUND && page != Page.GESTURES && page != Page.COMMANDS && page != Page.LIVE && page != Page.HOME && page != Page.CATALOGS && page != Page.BACKUP) Note("Изменения подействуют при следующем включении помощника.")
         }
     }
 }
@@ -174,6 +178,8 @@ private fun Root(settings: Settings, glasses: GlassesStatus, open: (Page) -> Uni
     Card {
         var books by remember { mutableStateOf(settings.booksByVoice) }
         Item(Icons.Note, "Книги голосом", if (books) "Включено" else "Выключено") { books = !books; settings.booksByVoice = books }
+        Divider()
+        Item(Icons.Search, "Каталоги OPDS", settings.catalogs.size.let { if (it == 0) "Не добавлены" else "Добавлено: $it" }) { open(Page.CATALOGS) }
         Divider()
         Item(Icons.Voice, "Родной голос", "Книги и сказки", onClick = actions.story)
         Divider()
@@ -272,6 +278,53 @@ private fun Live(settings: Settings) {
 }
 
 /** Home Assistant. */
+/** Where she looks for a book that is not on the phone. The addresses are the owner's own. */
+@Composable
+private fun Catalogs(settings: Settings) {
+    val scope = rememberCoroutineScope()
+    var all by remember { mutableStateOf(settings.catalogs) }
+    var address by remember { mutableStateOf("") }
+    var login by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var fresh by remember { mutableIntStateOf(0) }
+    var result by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    Note("Если книги нет на телефоне, «Рая» поищет её здесь, назовёт найденное и скачает после вашего «да». Файлы ложатся в папку Download/Raya, читает их KOReader.")
+    for (one in all) Card {
+        Item(Icons.Search, one.address.substringAfter("://"), "Проверить") {
+            if (!busy) scope.launch { busy = true; result = "Проверяю…"; result = asks(one); busy = false }
+        }
+        Divider()
+        Item(Icons.Delete, "Убрать каталог", "") { all = all - one; settings.catalogs = all; result = "" }
+    }
+    Title("Добавить каталог")
+    key(fresh) {
+        Field("Адрес OPDS", address) { address = it }
+        Field("Логин, если нужен", login) { login = it }
+        Field("Пароль", password, secret = true) { password = it }
+    }
+    if (login.isNotBlank() && address.trim().startsWith("http://", true)) Note("Адрес начинается с http: логин и пароль пойдут по сети открыто. В домашней сети это обычно терпимо, через интернет лучше https.")
+    Button({
+        scope.launch {
+            val one = Opds.Catalog(Opds.address(address), login.trim(), password)
+            if (one.address.isEmpty()) { result = "Проверьте адрес"; return@launch }
+            busy = true
+            result = "Проверяю…"
+            result = asks(one)
+            // A home server may be asleep now: the address is kept all the same.
+            all = all.filter { it.address != one.address } + one
+            settings.catalogs = all
+            address = ""; login = ""; password = ""; fresh++
+            busy = false
+        }
+    }, Modifier.fillMaxWidth(), enabled = !busy && address.isNotBlank()) { Text("Проверить и добавить") }
+    if (result.isNotEmpty()) Text(result, Modifier.padding(horizontal = 4.dp))
+    Note("Подойдёт каталог стандарта OPDS с поиском, например своя библиотека на Calibre-Web или Kavita. Если поиск не определился сам, впишите адрес поиска со словом {searchTerms} на месте названия. Берутся книги epub и fb2. Адреса и пароли хранятся на телефоне зашифрованными. За права на книги в каталоге отвечаете вы.")
+    if (!settings.booksByVoice) Note("Чтобы просить книги голосом, включите «Книги голосом» на предыдущем экране.")
+}
+
+private suspend fun asks(one: Opds.Catalog) = withContext(Dispatchers.IO) { try { Opds.template(one); "Каталог работает, поиск по названию есть" } catch (e: IOException) { e.message ?: "Каталог не отвечает" } }
+
 @Composable
 private fun Home(settings: Settings) {
     val context = LocalContext.current

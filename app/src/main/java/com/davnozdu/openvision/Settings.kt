@@ -131,7 +131,7 @@ class Settings(context: Context) {
         get() = prefs.getBoolean("backup_keys", false)
         set(v) = prefs.edit().putBoolean("backup_keys", v).apply()
 
-    private fun hidden(name: String) = name == "chatgpt" || name == "search_key" || name == "home_token" || name.startsWith("key_") || name.startsWith("live_key_")
+    private fun hidden(name: String) = name == "chatgpt" || name == "search_key" || name == "home_token" || name == "catalogs" || name.startsWith("key_") || name.startsWith("live_key_")
     /** Of this phone and this moment only. */
     private fun passing(name: String) = name.startsWith("backup_") || name == "resting" || name == "home_read_at"
 
@@ -269,6 +269,10 @@ class Settings(context: Context) {
     var storyVoiceAll by flag("story_voice_all", true)
     /** «Расскажи сказку» opens the magic book instead of asking the AI. */
     var storyByVoice by flag("story_by_voice", false)
+    /** Catalogues of books that the owner has written in; sealed, for there are passwords in them. */
+    var catalogs: List<Opds.Catalog>
+        get() = Opds.list(secret("catalogs"))
+        set(v) = keep("catalogs", if (v.isEmpty()) "" else Opds.json(v))
     /** «Почитай книгу …» and «давай обсудим книгу» go to KOReader. */
     var booksByVoice by flag("books_by_voice", false)
     var storyOrders by text("story_orders", "")

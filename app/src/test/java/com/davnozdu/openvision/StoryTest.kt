@@ -88,6 +88,13 @@ class StoryTest {
         assertNull(Story.plain("Просто текст").first)
     }
 
+    @Test fun aFoundBookIsTakenOnlyWithAYes() {
+        val talk = com.davnozdu.openvision.text.BookTalk
+        for (t in listOf("Да", "Скачай", "Давай скачивай", "Да, эту", "Подходит")) assertEquals(t, true, talk.takes(t))
+        for (t in listOf("Нет", "Не эту", "Не надо", "Не скачивай", "Другую")) assertEquals(t, false, talk.takes(t))
+        assertNull(talk.takes("А кто автор?"))
+    }
+
     @Test fun booksAreAskedForAloud() {
         fun of(s: String) = com.davnozdu.openvision.text.LocalCommand.of(s)
         fun read(s: String) = com.davnozdu.openvision.text.LocalCommand.ReadBook(s)
