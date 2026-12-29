@@ -2,6 +2,7 @@ package com.davnozdu.openvision
 
 import com.davnozdu.openvision.translate.Figures
 import com.davnozdu.openvision.translate.Lang
+import com.davnozdu.openvision.translate.Manner
 import com.davnozdu.openvision.translate.Phrases
 import com.davnozdu.openvision.translate.Pieces
 import java.io.File
@@ -75,6 +76,21 @@ class TranslateTest {
         assertFalse(Figures.differ("The meeting is at 3 pm", "Встреча в 15:00"))
         assertFalse(Figures.differ("Cena 189 Kč", "Цена 189 крон"))
         assertFalse(Figures.differ("Přijdu za dvacet minut", "Приду через 20 минут"))
+    }
+
+    @Test fun `hears whether it is «вы» or «ты»`() {
+        for (text in listOf("Вы придёте завтра?", "Можете перезвонить?", "Пришлите мне счёт, пожалуйста", "Спасибо вам", "Где ваша квартира?", "Подскажите адрес", "Что вы посоветуете?"))
+            assertEquals(text, Manner.POLITE, Manner.of(text))
+        for (text in listOf("Ты где?", "Можешь перезвонить?", "Пришли мне счёт", "Спасибо тебе", "Где твоя квартира?", "Скинь номер", "Когда придёшь?"))
+            assertEquals(text, Manner.FAMILIAR, Manner.of(text))
+        for (text in listOf("Я буду через 15 минут", "Гости уже пришли", "Лишь бы не дождь", "Номер есть в интернете", "Билет на планете", "Вы где? Ты где?", "Мы в кабинете", "Выход слева"))
+            assertNull(text, Manner.of(text))
+    }
+
+    @Test fun `tells the model of it only where it errs`() {
+        assertTrue("into Czech, addressing the reader formally (vykání). Note" in Lang.ask("Вы где?", Lang.RU, Lang.CS, Manner.POLITE))
+        assertTrue("into German, addressing the reader informally (du). Note" in Lang.ask("Ты где?", Lang.RU, Lang.DE, Manner.FAMILIAR))
+        assertTrue("into English. Note" in Lang.ask("Вы где?", Lang.RU, Lang.EN, Manner.POLITE))
     }
 
     private val phrases = Phrases(File("src/main/assets/phrases.tsv").readLines())

@@ -11,8 +11,8 @@ import kotlin.coroutines.cancellation.CancellationException
 internal class Interpreter(private val context: Context) {
     private val phrases by lazy { Phrases(context.assets.open("phrases.tsv").bufferedReader().use { it.readLines() }) }
     /** What was translated last: while a text is being written only its end is new. */
-    private val lately = object : LinkedHashMap<Triple<Lang, Lang, String>, String>(64, .75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Triple<Lang, Lang, String>, String>?) = size > 64
+    private val lately = object : LinkedHashMap<String, String>(64, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 64
     }
     private var handle = 0L
     private var loaded = false
@@ -22,23 +22,25 @@ internal class Interpreter(private val context: Context) {
     /** [onPart] gets everything written so far. [wanted] is asked all the time. */
     fun translate(text: String, from: Lang, to: Lang, wanted: () -> Boolean, onPart: (String) -> Unit): String {
         val whole = StringBuilder()
+        // Of the whole text: a sentence by itself often does not tell.
+        val manner = if (from == Lang.RU) Manner.of(text) else null
         for (piece in Pieces.of(text)) {
-            whole.append(if (piece.text.isEmpty() || !Pieces.wordy(piece.text)) piece.text else word(piece.text, from, to, wanted) { onPart(whole.toString() + it) }).append(piece.after)
+            whole.append(if (piece.text.isEmpty() || !Pieces.wordy(piece.text)) piece.text else word(piece.text, from, to, manner, wanted) { onPart(whole.toString() + it) }).append(piece.after)
         }
         return whole.toString()
     }
 
-    private fun word(text: String, from: Lang, to: Lang, wanted: () -> Boolean, onPart: (String) -> Unit): String {
+    private fun word(text: String, from: Lang, to: Lang, manner: Manner?, wanted: () -> Boolean, onPart: (String) -> Unit): String {
         if (to == Lang.RU) phrases.find(text, from)?.let { return it }
-        val key = Triple(from, to, text)
-        lately[key]?.let { return it }
+        val ask = Lang.ask(text, from, to, manner)
+        lately[ask]?.let { return it }
         open()
         val began = System.nanoTime()
-        val done = NativeTranslator.nativeRun(handle, Lang.ask(text, from, to).toByteArray()) { soFar -> if (soFar.isNotEmpty()) onPart(soFar.decodeToString().trim()); wanted() }
+        val done = NativeTranslator.nativeRun(handle, ask.toByteArray()) { soFar -> if (soFar.isNotEmpty()) onPart(soFar.decodeToString().trim()); wanted() }
         if (!wanted()) throw CancellationException("not wanted any more")
         val result = done?.decodeToString()?.trim() ?: throw IOException("no translation")
         Log.i(TAG, "${text.length} characters in ${(System.nanoTime() - began) / 1_000_000} ms, $unit")
-        lately[key] = result
+        lately[ask] = result
         return result
     }
 

@@ -8,8 +8,8 @@ enum class Lang(val code: String, val english: String, val into: String) {
         fun of(code: String?) = entries.firstOrNull { it.code == code }
 
         /** Without the name of the language the model takes one for another: «Nouzový východ» was «Западное утро». */
-        fun ask(text: String, from: Lang, to: Lang) =
-            "Translate the following ${from.english} text into ${to.english}. Note that you should **only output the translated result without any additional explanation**:\n\n$text"
+        fun ask(text: String, from: Lang, to: Lang, manner: Manner? = null) =
+            "Translate the following ${from.english} text into ${to.english}${manner?.wording(to).orEmpty()}. Note that you should **only output the translated result without any additional explanation**:\n\n$text"
 
         /** Into what a text in [from] is translated when nobody has said it: Russian, and from it into the language of the country. */
         fun across(from: Lang, land: String) = if (from != RU) RU else when (land.uppercase()) { "CZ", "SK" -> CS; "DE", "AT", "CH", "LI" -> DE; "NL", "BE" -> NL; else -> EN }
