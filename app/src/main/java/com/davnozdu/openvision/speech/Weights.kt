@@ -26,7 +26,7 @@ open class Weights(private val tag: String, private val from: String, val size: 
     val state = MutableStateFlow("")
 
     fun file(context: Context) = File(context.noBackupFilesDir, path)
-    fun here(context: Context) = file(context).length() == size
+    open fun here(context: Context) = file(context).length() == size
 
     /** Goes on although the settings are left; what has come already is kept for the next time. */
     @Synchronized fun fetch(context: Context) {

@@ -69,6 +69,8 @@ class AssistantService : LifecycleService() {
     private var shownFirst: Pair<Photo, String>? = null
     private var wanted = false
     private var allLanguages = false
+    /** Where the phrases of a translated talk go when the keyboard understands more than she does. */
+    private var otherEar: ((ShortArray) -> Unit)? = null
     private val changing = Mutex()
     private var ready: Pair<SpeechModels, Settings>? = null
     private var buttons: MediaSession? = null
@@ -138,12 +140,13 @@ class AssistantService : LifecycleService() {
                 return@launch
             }
             val settings = Settings(this@AssistantService)
+            if (settings.precise) launch { PreciseModel.borrow(this@AssistantService) }
             val voice = Speaker(lifecycleScope, models).also { speaker = it }
             voice.voice = settings.voice
             voice.speed = settings.speedPercent / 100f
             val phone = PhoneCamera(this@AssistantService, this@AssistantService)
             val camera = if (settings.glassesCamera) GlassesCamera(this@AssistantService, lifecycleScope, large = settings.sharpVideo, closer = settings.photoCloser) else phone
-            val brain = Assistant(this@AssistantService, lifecycleScope, settings, camera, phone, voice, { listener?.reset() }, { allLanguages = it; listener?.translate(it) }, ::microphone).also { assistant = it }
+            val brain = Assistant(this@AssistantService, lifecycleScope, settings, camera, phone, voice, { listener?.reset() }, { on, ear -> allLanguages = on; otherEar = ear; listener?.translate(on, ear) }, ::microphone).also { assistant = it }
             // A tap on the touchpad arrives as the headset's play/pause button.
             buttons = MediaSession(this@AssistantService, "buttons").apply {
                 setCallback(object : MediaSession.Callback() {
@@ -220,7 +223,7 @@ class AssistantService : LifecycleService() {
             } },
             onLive = { main { if (wanted) brain.onLive(it) } },
             onUtterance = { text, language -> main { if (wanted) brain.onUtterance(text, language) } },
-            onError = { main { broken(it) } }).also { if (allLanguages) it.translate(true) }
+            onError = { main { broken(it) } }).also { if (allLanguages) it.translate(true, otherEar) }
     }
 
     /** Another app may take the microphone for a moment, or the headset goes away: it is opened anew once; when that does not help,

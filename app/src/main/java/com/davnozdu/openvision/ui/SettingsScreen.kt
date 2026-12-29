@@ -798,15 +798,26 @@ private fun Talk(settings: Settings) {
 @Composable
 private fun Hearing(settings: Settings) {
     Note("Обычное распознавание пишет слова сразу, пока вы говорите. Точное слушает законченную фразу ещё раз целиком и исправляет ошибки. Оно особенно помогает при быстрой речи и диктовке, ответ начнётся чуть позже.")
-    Fetched(PreciseModel, "Скачать точную модель") {
+    val context = LocalContext.current
+    var lent by remember { mutableStateOf(PreciseModel.borrowed) }
+    var own by remember { mutableStateOf(PreciseModel.own(context)) }
+    LaunchedEffect(Unit) { PreciseModel.borrow(context); lent = PreciseModel.borrowed }
+    val choice: @Composable () -> Unit = {
         Card { Toggle("Точное распознавание", settings.precise) { settings.precise = it } }
-        Note("Размер: ${PreciseModel.size / 1_000_000} МБ. Работает без интернета и только по-русски, английские названия тоже пишет. Простые команды и переводчик обходятся обычным.")
+        Note("Работает без интернета и только по-русски, английские названия тоже пишет. Простые команды и переводчик обходятся обычным.")
+    }
+    if (lent && !own) {
+        choice()
+        Note("Модель общая с клавиатурой «Диктатор»: второй копии на телефоне нет.")
+    } else {
+        if (lent) Note("Такая же модель есть у клавиатуры «Диктатор», и Рая уже пользуется ею. Эту копию можно удалить, освободится ${PreciseModel.size / 1_000_000} МБ.")
+        Fetched(PreciseModel, "Скачать точную модель", if (lent) "Удалить вторую копию" else "Удалить модель", { own = false }, choice)
     }
 }
 
 /** A big model that is fetched by a button. [content] stands there once it is on the phone. */
 @Composable
-private fun Fetched(model: Weights, title: String, content: @Composable () -> Unit) {
+private fun Fetched(model: Weights, title: String, removal: String = "Удалить модель", onRemoved: () -> Unit = {}, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val state by model.state.collectAsState()
     var removed by remember { mutableIntStateOf(0) }
@@ -814,7 +825,7 @@ private fun Fetched(model: Weights, title: String, content: @Composable () -> Un
     val busy = state.startsWith("Начинаю") || state.startsWith("Скачиваю") || state.startsWith("Проверяю")
     if (here) {
         content()
-        OutlinedButton({ model.remove(context); removed++ }, Modifier.fillMaxWidth()) { Text("Удалить модель") }
+        OutlinedButton({ model.remove(context); removed++; onRemoved() }, Modifier.fillMaxWidth()) { Text(removal) }
     } else {
         Button({ model.fetch(context.applicationContext) }, Modifier.fillMaxWidth(), enabled = !busy) { Text("$title (${if (model.size < 1_000_000_000) "${model.size / 1_000_000} МБ" else "%.2f ГБ".format(model.size / 1e9)})") }
         Note("Скачивается один раз, лучше по Wi-Fi. Не закрывайте программу, пока идёт загрузка. Если связь прервётся, она продолжится с того же места.")

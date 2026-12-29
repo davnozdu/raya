@@ -1,8 +1,11 @@
 package com.davnozdu.openvision.speech
 
+import android.os.ParcelFileDescriptor
+
 /** GigaAM: hears a whole phrase at once, far better than the live engine. Every call must come from one thread. */
-class NativeGiga(path: String, threads: Int) : AutoCloseable {
-    private var handle = nativeOpen(path, threads).also { check(it != 0L) { "Не открылась точная модель" } }
+class NativeGiga(weights: ParcelFileDescriptor, threads: Int) : AutoCloseable {
+    /** The file is mapped, so [weights] may be closed at once. */
+    private var handle = nativeOpen(weights.fd, threads).also { check(it != 0L) { "Не открылась точная модель" } }
     private val words = nativeWords(handle)
 
     /** Numbers of the pieces of the text. */
@@ -30,7 +33,7 @@ class NativeGiga(path: String, threads: Int) : AutoCloseable {
 
         init { System.loadLibrary("speech") }
 
-        @JvmStatic private external fun nativeOpen(path: String, threads: Int): Long
+        @JvmStatic private external fun nativeOpen(fd: Int, threads: Int): Long
         @JvmStatic private external fun nativeWords(handle: Long): Int
         @JvmStatic private external fun nativeHear(handle: Long, pcm: ShortArray, n: Int): Int
         @JvmStatic private external fun nativePredict(handle: Long, token: Int, state: FloatArray)

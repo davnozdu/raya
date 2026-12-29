@@ -33,6 +33,7 @@ class Listener(
     @Volatile private var running = true
     @Volatile private var resetAsked = false
     @Volatile private var languages = RUSSIAN
+    @Volatile private var ear: ((ShortArray) -> Unit)? = null
     /** By which our own recording is told from that of another app; 0 before it has begun. */
     @Volatile var session = 0; private set
     private val worker = thread(name = "listener") { run() }
@@ -40,8 +41,9 @@ class Listener(
     /** Forget what was heard until now: after the assistant's own voice. */
     fun reset() { resetAsked = true }
 
-    /** Several languages at once cost as many times the work, so all three are on only while translating. */
-    fun translate(on: Boolean) { languages = if (on) ALL else RUSSIAN; resetAsked = true }
+    /** Several languages at once cost as many times the work, so all three are on only while translating. With an [ear], that of the keyboard, the engine
+     * here only helps to tell where a phrase ends, and the sound of the phrase is handed over; it is called on the thread of the listener. */
+    fun translate(on: Boolean, ear: ((ShortArray) -> Unit)? = null) { this.ear = if (on) ear else null; languages = if (on && ear == null) ALL else RUSSIAN; resetAsked = true }
 
     /** Without [wait] it lets go of the microphone a moment later by itself. */
     fun stop(wait: Boolean = true) { running = false; if (wait) worker.join(3000) }
@@ -78,14 +80,15 @@ class Listener(
     }
 
     /** The hints are for commands in Russian; a talk that is translated is about anything. */
-    private fun anew(asr: NativeAsr) = languages.let { asr.reset(it, if (it == RUSSIAN) hints else "") }
+    private fun anew(asr: NativeAsr) = languages.let { asr.reset(it, if (it == RUSSIAN && ear == null) hints else "") }
 
     private fun listen(asr: NativeAsr, mic: AudioRecord, exact: Precise?) {
         // 80 ms: the noise suppression of the phone (NoiseAnd) works by 40 ms and gives whole blocks back without delay.
         val chunk = ShortArray(NativeAsr.RATE * 80 / 1000)
         val assembler = UtteranceAssembler(LocalCommand::graceMs)
         val sound = PhraseSound()
-        fun twice(text: String) = exact != null && languages == RUSSIAN && !sound.tooLong && worth(text)
+        val loud = Loud()
+        fun twice(text: String) = exact != null && ear == null && languages == RUSSIAN && !sound.tooLong && worth(text)
         var shown = ""
         var sinceReset = 0
         var wordAt = 0L
@@ -97,10 +100,11 @@ class Listener(
             if (resetAsked || (sinceReset > MAX_SESSION && assembler.live.isEmpty())) {
                 resetAsked = false; sinceReset = 0
                 anew(asr); assembler.reset(); assembler.language = "ru"
-                sound.clear(); exact?.forget()
+                sound.clear(); loud.next(); exact?.forget()
             }
             sinceReset += n
-            if (exact != null) sound.add(chunk, n, assembler.live.isNotEmpty())
+            val other = ear
+            if (exact != null || other != null) sound.add(chunk, n, assembler.live.isNotEmpty() || other != null && loud.speaking)
             var level = 0L
             for (i in 0 until n) level += abs(chunk[i].toInt())
             var utterance = assembler.accept(asr.push(chunk, n), n * 1000 / NativeAsr.RATE, (level / n).toInt())
@@ -110,6 +114,21 @@ class Listener(
                 anew(asr); sinceReset = 0
             }
             if (resetAsked) continue
+            if (other != null) {
+                val silent = loud.accept((level / n).toInt(), n * 1000 / NativeAsr.RATE)
+                val over = silent || utterance != null || sound.long
+                if (over) {
+                    // Whichever of the two has noticed the end, the other must not find the same phrase once more.
+                    if (utterance == null) { anew(asr); assembler.reset(); sinceReset = 0 }
+                    loud.next()
+                    other(sound.all())
+                    sound.next()
+                }
+                // Its words are those of another language written in Russian: only that somebody speaks is shown.
+                val seen = if (!over && (loud.speaking || assembler.live.isNotEmpty())) "…" else ""
+                if (seen != shown) { shown = seen; onLive(seen) }
+                continue
+            }
             if (utterance == null) assembler.resting?.let { if (twice(it)) exact!!.ahead(it, sound::all) }
             val live = assembler.live
             if (utterance != null) {

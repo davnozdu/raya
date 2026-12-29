@@ -1301,19 +1301,24 @@ void gigaam_joint(const gigaam *g, const float *frame, const float *pred, float 
 /* ============================== открытие ============================== */
 
 gigaam *gigaam_open(const char *path, int threads, char *err, size_t err_len) {
+    int fd = open(path, O_RDONLY);
+    gigaam *g = gigaam_open_fd(fd, path, threads, err, err_len);
+    if (fd >= 0) close(fd);
+    return g;
+}
+
+/* Файл может принадлежать другой программе, которая передала только дескриптор. Он остаётся у вызвавшего. */
+gigaam *gigaam_open_fd(int fd, const char *path, int threads, char *err, size_t err_len) {
     gigaam *g = calloc(1, sizeof *g);
     if (!g) return NULL;
-    int fd = open(path, O_RDONLY);
     struct stat stt;
     if (fd < 0 || fstat(fd, &stt) || stt.st_size < 16) {
-        if (fd >= 0) close(fd);
         fail(g, "не открыть файл весов", path);
         if (err && err_len) snprintf(err, err_len, "%s", g->err);
         free(g);
         return NULL;
     }
     void *m = mmap(NULL, (size_t)stt.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
-    close(fd);
     if (m == MAP_FAILED) {
         fail(g, "mmap не удался", path);
         if (err && err_len) snprintf(err, err_len, "%s", g->err);

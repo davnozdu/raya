@@ -15,6 +15,7 @@ import com.davnozdu.openvision.live.Broadcast
 import com.davnozdu.openvision.llm.LlmClient
 import com.davnozdu.openvision.sight.TextReader
 import com.davnozdu.openvision.speech.Dictaphone
+import com.davnozdu.openvision.speech.Ear
 import com.davnozdu.openvision.speech.Speaker
 import com.davnozdu.openvision.speech.Pace
 import com.davnozdu.openvision.text.SentenceSplitter
@@ -39,6 +40,7 @@ import com.davnozdu.openvision.text.Mode
 import com.davnozdu.openvision.text.ModelAnswer
 import com.davnozdu.openvision.text.FollowUp
 import com.davnozdu.openvision.text.Sums
+import com.davnozdu.openvision.text.Talk
 import com.davnozdu.openvision.text.Weight
 import com.davnozdu.openvision.tools.GoogleSearch
 import com.davnozdu.openvision.ui.TalkPanel
@@ -74,9 +76,13 @@ import kotlinx.coroutines.channels.toList
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -106,7 +112,7 @@ data class AssistantState(
 class Assistant(
     private val context: Context, private val scope: CoroutineScope, private val settings: Settings,
     private val camera: CameraSource, private val phoneCamera: PhoneCamera, private val speaker: Speaker, private val forgetHeard: () -> Unit,
-    private val listenToAll: (Boolean) -> Unit, private val microphone: (Boolean) -> Unit,
+    private val listenToAll: (Boolean, ((ShortArray) -> Unit)?) -> Unit, private val microphone: (Boolean) -> Unit,
 ) {
     private val tools = Tools(context, settings)
     private var meeting: Note? = null
@@ -170,12 +176,16 @@ class Assistant(
     private var airing: Job? = null
     /** Whom the translator talks to: the last language heard that is not Russian. */
     private var foreign = "en"
+    /** While a talk is translated, the keyboard may hear what she herself does not understand. */
+    private var ear: Ear? = null
+    private val hearing = Mutex()
 
     fun start() {
         settings.applyKeywords()
         phoneCamera.onShutter = speaker::shutter
         scope.launch(Dispatchers.IO) { Dictaphone.rescue(context) }
         listenOrWait()
+        scope.launch { state.map { it.translating }.distinctUntilChanged().collect { if (!it) { ear?.close(); ear = null } } }
         // Switched while nobody talks: at once. After a talk [listenOrWait] looks at the setting itself.
         scope.launch { always.collect { on -> if (on != null && !busy() && window?.isActive != true) { listenOrWait(); if (on) microphone(true) } } }
         if (settings.homeReady) scope.launch { try { Things.load(context) } catch (e: IOException) { Log.w(TAG, "the home not read", e) } }
@@ -912,7 +922,7 @@ class Assistant(
             VoiceCommand.CAMERA_ON -> { cameraMode(true); return }
             // «Останови видео» while one is being filmed means the film, not the camera.
             VoiceCommand.CAMERA_OFF -> { if (recorder != null || phoneCamera.filming) record(false) else cameraMode(false); return }
-            VoiceCommand.TRANSLATOR_ON -> { translator(true); return }
+            VoiceCommand.TRANSLATOR_ON -> { translator(true, Talk.named(text)); return }
             VoiceCommand.TRANSLATOR_OFF -> { translator(false); return }
             VoiceCommand.MEETING_ON -> { meeting(true); return }
             VoiceCommand.MEETING_OFF -> { meeting(false); return }
@@ -1222,14 +1232,50 @@ class Assistant(
         say(if (on) "Камера включена. Спрашивайте, я вижу то же, что и вы." else "Камера выключена.")
     }
 
-    fun translator(on: Boolean) {
+    /** [other]: the language that was named; otherwise the other one speaks that of the country. */
+    fun translator(on: Boolean, other: String? = null) {
         interrupt()
         translating(on)
-        speak(if (on) "Перевожу разговор с английского и украинского. Ваши слова покажу на экране." else "Переводчик выключен.")
+        if (!on) { speak("Переводчик выключен."); return }
+        foreign = other ?: Lang.across(Lang.RU, settings.land).code
+        scope.launch {
+            val heard = borrowEar(foreign)
+            if (!state.value.translating) return@launch
+            val missing = !heard && foreign != "en" && foreign != "uk"
+            if (missing && other == null) foreign = "en"
+            speak(when {
+                heard -> "Перевожу разговор с ${Talk.from(foreign)}."
+                missing && other != null -> "Сама я понимаю только английский и украинский. Для ${Talk.from(other)} скачайте в клавиатуре «Диктатор» модель Fluid Speech Pro."
+                else -> "Перевожу разговор с английского и украинского."
+            } + if (missing && other != null) "" else " Ваши слова покажу на экране.")
+        }
+    }
+
+    /** From now on the keyboard writes down what is said, if it has a model that knows Russian and [other]. */
+    private suspend fun borrowEar(other: String): Boolean {
+        val theirs = Ear.open(context) ?: return false
+        if (!theirs.ready(listOf("ru", other)) || !state.value.translating) { theirs.close(); return false }
+        ear?.close()
+        ear = theirs
+        listenToAll(true) { pcm -> scope.launch { hearing.withLock { heardBy(theirs, pcm) } } }
+        return true
+    }
+
+    private suspend fun heardBy(theirs: Ear, pcm: ShortArray) {
+        if (ear !== theirs) return
+        val text = theirs.hear(pcm)
+        if (ear !== theirs || !state.value.translating) return
+        if (text == null) {
+            Log.w(TAG, "the keyboard does not hear any more")
+            ear = null
+            theirs.close()
+            listenToAll(true, null)
+            speak("Клавиатура перестала отвечать. Дальше понимаю только английский и украинский.")
+        } else if (text.any(Char::isLetter)) onUtterance(text, Talk.language(text, foreign))
     }
 
     private fun translating(on: Boolean) {
-        listenToAll(on)
+        listenToAll(on, null)
         state.update { it.copy(translating = on) }
         stillTranslating()
     }
@@ -1251,7 +1297,7 @@ class Assistant(
     private fun translate(text: String, language: String) {
         val own = language == "ru"
         if (!own) foreign = language
-        val target = when { !own -> "русский"; foreign == "uk" -> "украинский"; else -> "английский" }
+        val target = if (own) Talk.into(foreign) else "русский"
         line(own, text)
         run {
             // Without the internet or an AI the phone translates by itself, if its translator is there. The AI is better here: it also mends what was misheard.

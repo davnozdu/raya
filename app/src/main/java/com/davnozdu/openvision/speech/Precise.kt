@@ -24,7 +24,7 @@ class Precise(context: Context, private val own: () -> List<String>) : AutoClose
     private var earlyFor = ""
 
     init {
-        val path = PreciseModel.file(context).path
+        val weights = PreciseModel.open(context)
         worker.execute {
             try {
                 fun asset(name: String) = context.assets.open(name).bufferedReader().use { it.readText() }
@@ -34,9 +34,9 @@ class Precise(context: Context, private val own: () -> List<String>) : AutoClose
                 names = Names(known, common, words)
                 val began = System.nanoTime()
                 // The first time the weights are read from the storage: better now than with the first phrase.
-                engine = NativeGiga(path, THREADS).also { it.hear(ShortArray(NativeAsr.RATE), names) }
+                engine = NativeGiga(weights ?: error("no model"), THREADS).also { it.hear(ShortArray(NativeAsr.RATE), names) }
                 Log.i(TAG, "ready in ${(System.nanoTime() - began) / 1_000_000} ms")
-            } catch (e: Exception) { Log.w(TAG, "no exact hearing", e) } catch (e: LinkageError) { Log.w(TAG, "no exact hearing", e) }
+            } catch (e: Exception) { Log.w(TAG, "no exact hearing", e) } catch (e: LinkageError) { Log.w(TAG, "no exact hearing", e) } finally { weights?.close() }
         }
     }
 
@@ -102,6 +102,9 @@ class PhraseSound(private val before: Int = NativeAsr.RATE * 2, private val most
         System.arraycopy(chunk, 0, pcm, size, n)
         size += n
     }
+
+    /** Somebody talks without a pause: what there is should be taken now. */
+    val long get() = size > NativeAsr.RATE * 25
 
     /** The phrase is over, but the next one may have begun this very moment. */
     fun next() { val keep = minOf(size, NativeAsr.RATE * 2 / 5); System.arraycopy(pcm, size - keep, pcm, 0, keep); size = keep; tooLong = false }

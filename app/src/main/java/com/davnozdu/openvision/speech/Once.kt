@@ -19,6 +19,7 @@ class Once(private val context: Context, private val settings: Settings) {
     suspend fun hear(hints: String, onReady: () -> Unit, phone: Boolean = false, ms: Long = MS, exact: Boolean = false, enough: (String) -> Boolean): String? {
         val models = SpeechModels(context)
         try { withContext(Dispatchers.IO) { models.unpack() } } catch (e: IOException) { Log.w(TAG, "no model", e); return null } catch (e: IllegalStateException) { Log.w(TAG, "no model", e); return null }
+        if (exact && settings.precise && !PreciseModel.here(context)) PreciseModel.borrow(context)
         val route = AudioRoute(context) {}
         val answer = CompletableDeferred<String?>()
         var last = ""

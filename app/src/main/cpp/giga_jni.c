@@ -15,15 +15,12 @@ typedef struct {
 } giga_t;
 
 JNIEXPORT jlong JNICALL
-Java_com_davnozdu_openvision_speech_NativeGiga_nativeOpen(JNIEnv *env, jclass c, jstring path, jint threads) {
-    (void)c;
-    const char *p = (*env)->GetStringUTFChars(env, path, NULL);
-    if (!p) return 0;
+Java_com_davnozdu_openvision_speech_NativeGiga_nativeOpen(JNIEnv *env, jclass c, jint fd, jint threads) {
+    (void)env; (void)c;
     char err[256] = "";
     giga_t *g = calloc(1, sizeof *g);
     pin_to_fastest(); /* its own threads are started by the opening */
-    if (g) g->model = gigaam_open(p, threads, err, sizeof err);
-    (*env)->ReleaseStringUTFChars(env, path, p);
+    if (g) g->model = gigaam_open_fd(fd, "", threads, err, sizeof err);
     if (!g || !g->model) { free(g); return 0; }
     return (jlong)(intptr_t)g;
 }

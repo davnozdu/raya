@@ -19,6 +19,7 @@ typedef struct gigaam gigaam;
 /* Открывает файл весов. threads — сколько потоков считать (1..16).
  * При ошибке возвращает NULL и пишет причину в err. */
 gigaam *gigaam_open(const char *path, int threads, char *err, size_t err_len);
+gigaam *gigaam_open_fd(int fd, const char *path, int threads, char *err, size_t err_len);
 void gigaam_close(gigaam *g);
 
 /* Распознаёт запись 16 кГц моно (−1…1). max_tokens — предел токенов на кадр
