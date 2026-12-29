@@ -78,6 +78,10 @@ class StoryActivity : ComponentActivity() {
     private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { if (it) start() else trouble = "Без микрофона книга не услышит ребёнка." }
     private val sound = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) take(uri) }
     private val books = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { add(it) }
+    /** Skaz has made a voice of the recording: it reads the tales from now on, here and in KOReader. */
+    private val made = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.getStringExtra("voice")?.takeIf { result.resultCode == RESULT_OK && it.isNotBlank() }?.let { settings.storyVoice = it; settings.storyByVoice = true; refresh() }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -91,6 +95,8 @@ class StoryActivity : ComponentActivity() {
 
     /** KOReader gives the talk back. */
     private fun accept(intent: Intent) {
+        // «Расскажи сказку», said to the assistant.
+        if (intent.getBooleanExtra("begin", false) && referrer?.host == packageName) { start(); return }
         val back = Reader.back(intent, referrer) ?: return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { trouble = "Без микрофона книга не услышит ребёнка."; return }
         AssistantService.stop(this)
@@ -155,7 +161,7 @@ class StoryActivity : ComponentActivity() {
         hush()
         val uri = FileProvider.getUriForFile(this, "$packageName.shared", file)
         try {
-            startActivity(Intent(Intent.ACTION_SEND).setType("audio/*").setPackage(Skaz.PACKAGE).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            made.launch(Intent(Intent.ACTION_SEND).setType("audio/*").setPackage(Skaz.PACKAGE).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 .apply { clipData = ClipData.newRawUri("", uri) })
         } catch (e: ActivityNotFoundException) {
             Log.i(TAG, "Skaz takes no recordings yet")
@@ -223,6 +229,8 @@ class StoryActivity : ComponentActivity() {
     }
 
     private fun finishTalk() {
+        // She was only out of the way while the microphone was needed here.
+        if (talking && settings.stay) AssistantService.wake(this, false)
         talking = false
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         book.leave()
@@ -242,12 +250,12 @@ class StoryActivity : ComponentActivity() {
     @Composable
     private fun Talk(v: PhoneTalk.View) {
         val title = when (v.step) {
-            Step.LISTENING -> "Говори, я слушаю"
-            Step.THINKING -> "Листаю страницы"
-            Step.WAITING -> "Нажми и говори"
+            Step.LISTENING -> if (book.grown) "Слушаю" else "Говори, я слушаю"
+            Step.THINKING -> if (book.grown) "Думаю" else "Листаю страницы"
+            Step.WAITING -> if (book.grown) "Нажмите и говорите" else "Нажми и говори"
             Step.TALE -> "Коснись, чтобы сказать"
-            Step.IDLE -> "Спокойной ночи"
-            Step.SPEAKING -> "Волшебная книга"
+            Step.IDLE -> if (book.grown) "Разговор окончен" else "Спокойной ночи"
+            Step.SPEAKING -> if (book.grown) "Рая" else "Волшебная книга"
         }
         if (v.title.isNotEmpty()) Text(v.title, Modifier.fillMaxWidth(), Palette.Heading, textAlign = TextAlign.Center, style = MaterialTheme.typography.titleLarge)
         Dial(title, v.step == Step.LISTENING || v.step == Step.WAITING, v.step == Step.TALE || v.step == Step.WAITING || v.step == Step.SPEAKING) { book.touched() }
@@ -299,6 +307,8 @@ class StoryActivity : ComponentActivity() {
         }
         Keys { Key("Добавить книги epub, fb2, txt") { books.launch(arrayOf("application/epub+zip", "text/*", "application/x-fictionbook+xml", "application/fb2", "application/xml", "application/octet-stream")) } }
         var far by remember { mutableStateOf(settings.storyReader) }
+        var spoken by remember { mutableStateOf(settings.storyByVoice) }
+        Keys { Key("Открывать по словам «расскажи сказку»", spoken) { spoken = !spoken; settings.storyByVoice = spoken } }
         Text("Кто читает вслух", color = Palette.Muted)
         Keys {
             Key("Сама «Рая»", !far) { far = false; settings.storyReader = false }

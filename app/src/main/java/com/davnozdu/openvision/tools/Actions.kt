@@ -92,6 +92,13 @@ object Actions {
         return start(context, intent, "Открываю.") ?: byName(context, app)
     }
 
+    /** [book]: its name, empty for the last one; null: to talk about what is being read. Null when KOReader is not there. */
+    fun book(context: Context, book: String?): String? =
+        com.davnozdu.openvision.Reader(context).request(book)?.let { start(context, it, if (book == null) "" else "Открываю книгу.") }
+
+    fun tale(context: Context): String? =
+        start(context, Intent(context, com.davnozdu.openvision.StoryActivity::class.java).putExtra("begin", true), "")
+
     /** Any app that has an icon. null when there is no such one. */
     fun byName(context: Context, name: String): String? {
         val packages = context.packageManager

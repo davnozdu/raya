@@ -28,6 +28,12 @@ sealed interface LocalCommand {
     data class Event(val day: Int, val time: java.time.LocalTime, val minutes: Int, val title: String) : LocalCommand
     /** By the names of the small model: maps, telegram… */
     data class OpenApp(val app: String) : LocalCommand
+    /** KOReader finds the book and reads it aloud; empty: the last one goes on. */
+    data class ReadBook(val name: String) : LocalCommand
+    /** The book is paused, and one talks about what was read. */
+    data object Discuss : LocalCommand
+    /** A tale for a child, see Storyteller. */
+    data object Tale : LocalCommand
     enum class Kind(val aloud: String) { TIMER("таймер"), REMINDER("напоминание"), ALARM("будильник") }
     /** [about]: the words of the reminder; [time]: of the alarm. Neither: the only one there is. */
     data class Cancel(val kind: Kind, val all: Boolean = false, val about: String = "", val time: java.time.LocalTime? = null) : LocalCommand
@@ -164,6 +170,7 @@ sealed interface LocalCommand {
             if (photo.matches(plainly(rest.split(' ').filter { it !in filler }.joinToString(" ")))) return Photo(phone, fine)
             val text = re("[а-яa-z0-9]+").findAll(utterance.lowercase().replace('ё', 'е')).map { it.value }.filter { it !in filler }.joinToString(" ")
             Handy.of(text)?.let { return it }
+            BookTalk.of(text)?.let { return it }
             Sums.of(utterance)?.let { return Sum(it) }
             (Kept.of(utterance) ?: Kept.forget(utterance) ?: Kept.recall(utterance))?.let { return it }
             return when {

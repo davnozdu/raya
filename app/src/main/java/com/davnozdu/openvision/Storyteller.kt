@@ -6,6 +6,7 @@ import android.util.Log
 import com.davnozdu.openvision.llm.LlmClient
 import com.davnozdu.openvision.speech.Skaz
 import com.davnozdu.openvision.speech.Speaker
+import com.davnozdu.openvision.text.BookTalk
 import com.davnozdu.openvision.text.Frost
 import com.davnozdu.openvision.text.SentenceSplitter
 import com.davnozdu.openvision.text.SpeechText
@@ -32,7 +33,10 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
         private set
     /** What KOReader has read last: the text of its books is not known here. */
     private var last = ""
+    /** A grown-up talks about a book of KOReader: neither a child nor a magic book here. */
+    private var about: Reader.Back? = null
 
+    val grown get() = about != null
     private val history = mutableListOf<JSONObject>()
     private var reading: Tales.Tale? = null
     /** It has said already in this talk that it is a book. */
@@ -45,10 +49,11 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
     @Volatile private var lent = false
     private val lender get() = Story.Lender.entries.firstOrNull { it.name == settings.storyLender } ?: Story.Lender.NOBODY
 
-    override val quiet = "Сейчас я тебя плохо понимаю. Позови, пожалуйста, взрослого."
+    override val quiet get() = if (about != null) "Не получилось ответить: нет связи с ИИ." else "Сейчас я тебя плохо понимаю. Позови, пожалуйста, взрослого."
 
     override suspend fun dress(speaker: Speaker) {
         // Ксения, when there is no other.
+        if (about != null) { speaker.voice = settings.voice; speaker.speed = 1f; speaker.other = null; return }
         speaker.voice = 2
         speaker.speed = .95f
         val voice = settings.storyVoice
@@ -66,6 +71,7 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
     fun begin() = lead {
         reading = null
         away = null
+        about = null
         last = ""
         history.clear()
         told = false
@@ -84,6 +90,7 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
 
     /** The screen was touched: the book falls silent and listens. */
     fun touched() = lead {
+        about?.let { discuss(it, Step.LISTENING); return@lead }
         val tale = reading?.let { r -> tales.all().firstOrNull { it.id == r.id } }
         // KOReader reads on behind the screen.
         if (away != null) { Player.pause(context); away = null }
@@ -92,7 +99,54 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
     }
 
     /** KOReader gives the talk back: the child has called, or the book is over. */
-    fun back(from: Reader.Back) = lead {
+    fun back(from: Reader.Back) {
+        val grown = from.id.isEmpty()
+        if (grown && (about == null || about?.title != from.title)) history.clear()
+        about = from.takeIf { grown }
+        if (grown) lead { away = null; reading = null; discuss(from, Step.SPEAKING) } else tale(from)
+    }
+
+    /** [from] how it begins: with a word of hers, or she listens at once. */
+    private suspend fun discuss(book: Reader.Back, from: Step) {
+        view.update { it.copy(title = book.title) }
+        if (book.missing) {
+            say(BookTalk.MISSING)
+            val name = listen(9_000)
+            val order = if (name == null) null else reader.request(name)
+            if (order == null) { say(BookTalk.GIVEN_UP); step(Step.WAITING) } else view.update { it.copy(step = Step.THINKING, order = order) }
+            return
+        }
+        if (from == Step.SPEAKING) say(BookTalk.HELLO)
+        var silent = 0
+        var offered = false
+        while (true) {
+            val heard = listen()
+            if (heard == null) {
+                if (++silent > 1) { step(Step.WAITING); return }
+                say(BookTalk.MORE); offered = true
+                continue
+            }
+            silent = 0
+            when (if (offered) Story.wish(heard) else Story.order(heard)) {
+                Wish.ON, Wish.YES -> {
+                    say(BookTalk.ON)
+                    val order = reader.request("")
+                    if (order == null) step(Step.WAITING) else view.update { it.copy(step = Step.TALE, said = "", order = order) }
+                    return
+                }
+                Wish.ENOUGH, Wish.NO -> { say(BookTalk.LATER); view.value = View(); return }
+                else -> Unit
+            }
+            offered = false
+            step(Step.THINKING)
+            history += LlmClient.message("user", heard)
+            while (history.size > MEMORY) history.removeAt(0)
+            val reply = aloud(BookTalk.prompt(book.title, book.percent, book.heard, settings.about), null)
+            if (reply.content.isBlank()) { history.removeAt(history.lastIndex); say("Не расслышала. Повторите, пожалуйста.") } else history += LlmClient.message("assistant", reply.content)
+        }
+    }
+
+    private fun tale(from: Reader.Back) = lead {
         away = null
         last = from.heard
         val tale = tales.all().firstOrNull { it.id == from.id }
@@ -109,7 +163,7 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
 
     /** The book did not open there. */
     fun unopened() = lead { val tale = away; away = null; if (tale != null) here(tale) }
-    fun leave() { away = null; stop() }
+    fun leave() { away = null; about = null; stop() }
     fun handed() { view.update { it.copy(order = null) } }
 
     /** [called]: the reading goes on in another program, so it is asked about and does not simply go on. */
@@ -122,7 +176,7 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
         while (heard != null && wish == null) {
             next = answer(heard, tale)
             if (called && next == Next.Same && !asks) {
-                say(Story.GO)
+                say(Story.ON_NOW)
                 heard = listen(9_000)
                 wish = heard?.let(Story::wish)
                 if (wish == Wish.NO) wish = Wish.ENOUGH
@@ -302,18 +356,9 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
         while (history.size > MEMORY) history.removeAt(0)
         val before = if (tale == null) "" else last.takeLast(BEFORE).ifEmpty { tales.text(tale.id).take(tale.at).takeLast(BEFORE) }
         val order = Story.prompt(child, lender, settings.storyOrders, all.take(40).map { t -> "«${t.title}»" + if (t.begun) " (прочитано ${t.percent}%)" else if (t.done) " (прочитана)" else "" }, tale?.title.orEmpty(), before, if (settings.storyKeeps) settings.storyMemory else "")
-        val splitter = SentenceSplitter()
-        val said = StringBuilder()
-        fun speak(parts: List<String>) = parts.forEach { part ->
-            said.append(part).append(' ')
-            view.update { it.copy(step = Step.SPEAKING, said = said.toString().trim()) }
-            speaker?.say(SpeechText.prepare(part))
-        }
-        val reply = settings.client(false).reply(listOf(LlmClient.message("system", order)) + history, Story.TOOLS) { speak(splitter.feed(it)) }
-        speak(splitter.finish())
+        val reply = aloud(order, Story.TOOLS)
         val call = reply.toolCalls().firstOrNull()
         if (call == null) {
-            speaker?.awaitSilence()
             if (reply.content.isBlank()) { history.removeAt(history.lastIndex); say(Story.AGAIN) } else { history += LlmClient.message("assistant", reply.content); asks = reply.content.trimEnd().endsWith("?") }
             return Next.Same
         }
@@ -334,6 +379,21 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
             })
             else -> Next.Same
         }
+    }
+
+    /** The answer sounds while it is being written. */
+    private suspend fun aloud(orders: String, tools: org.json.JSONArray?): com.davnozdu.openvision.llm.StreamedReply {
+        val splitter = SentenceSplitter()
+        val said = StringBuilder()
+        fun speak(parts: List<String>) = parts.forEach { part ->
+            said.append(part).append(' ')
+            view.update { it.copy(step = Step.SPEAKING, said = said.toString().trim()) }
+            speaker?.say(SpeechText.prepare(part))
+        }
+        val reply = settings.client(false).reply(listOf(LlmClient.message("system", orders)) + history, tools) { speak(splitter.feed(it)) }
+        speak(splitter.finish())
+        if (reply.toolCalls().isEmpty()) speaker?.awaitSilence()
+        return reply
     }
 
     private companion object {

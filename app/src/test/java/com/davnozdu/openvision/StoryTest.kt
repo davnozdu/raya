@@ -88,6 +88,17 @@ class StoryTest {
         assertNull(Story.plain("Просто текст").first)
     }
 
+    @Test fun booksAreAskedForAloud() {
+        fun of(s: String) = com.davnozdu.openvision.text.LocalCommand.of(s)
+        fun read(s: String) = com.davnozdu.openvision.text.LocalCommand.ReadBook(s)
+        for (t in listOf("Рая, почитай мне книгу Крауч-Энд", "Почитай Крауч-Энд", "Открой книгу «Крауч-Энд»", "Включи книгу Крауч-Энд, пожалуйста")) assertEquals(t, "крауч энд", (of(t) as com.davnozdu.openvision.text.LocalCommand.ReadBook).name.removeSuffix(" пожалуйста"))
+        assertEquals(read("преступление и наказание"), of("Прочитай роман «Преступление и наказание»"))
+        for (t in listOf("Продолжи читать", "Читай дальше", "Почитай мою книгу", "Продолжай читать книгу")) assertEquals(t, read(""), of(t))
+        for (t in listOf("Давай обсудим книгу", "Поговорим о книге", "Хочу обсудить эту главу", "Давай поговорим о прочитанном")) assertEquals(t, com.davnozdu.openvision.text.LocalCommand.Discuss, of(t))
+        for (t in listOf("Расскажи сказку", "Почитай сказку на ночь", "Рая, почитай ребёнку сказку")) assertEquals(t, com.davnozdu.openvision.text.LocalCommand.Tale, of(t))
+        for (t in listOf("Прочитай, что здесь написано", "Почитай новости", "Прочитай меню", "Почитай мне стихи", "Прочитай новые сообщения", "Открой телеграм")) assertFalse(t, of(t).let { it is com.davnozdu.openvision.text.LocalCommand.ReadBook || it == com.davnozdu.openvision.text.LocalCommand.Tale })
+    }
+
     @Test fun aTaleBecomesABookAndBack() {
         val (title, text) = Story.plain(Story.book("Кот & <пёс>", "Жил кот.\n\nПришёл «пёс» & сел.\u0001"))
         assertEquals("Кот & <пёс>", title)

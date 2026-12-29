@@ -990,6 +990,17 @@ class Assistant(
                 val answer = tools.device.run("add_event", JSONObject().put("title", command.title).put("at", at.toString()).put("minutes", command.minutes))
                 say(if (answer.startsWith("Записано")) "Записала в календарь " + listOf("на сегодня", "на завтра", "на послезавтра")[command.day] + " в " + command.time.format(DateTimeFormatter.ofPattern("HH:mm")) + ": ${command.title}." else "$answer.")
             }
+            is LocalCommand.ReadBook, LocalCommand.Discuss -> {
+                if (!settings.booksByVoice) return false
+                val said = Actions.book(context, (command as? LocalCommand.ReadBook)?.name) ?: return false
+                doubt = null
+                if (said.isEmpty()) finish() else say(said)
+            }
+            LocalCommand.Tale -> {
+                if (!settings.storyByVoice) return false
+                val said = Actions.tale(context) ?: return false
+                if (said.isEmpty()) finish() else say(said)
+            }
             is LocalCommand.OpenApp -> say((Actions.open(context, command.app) ?: return false).also { if (it != "Открываю.") doubt = null })
             is LocalCommand.RemindAt -> {
                 val at = java.time.LocalDate.now().plusDays(command.day.toLong()).atTime(command.time)

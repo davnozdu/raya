@@ -59,6 +59,9 @@ data class Understood(val voice: VoiceCommand? = null, val local: LocalCommand? 
             LocalCommand.ListReminders -> "прочитать напоминания"
             is LocalCommand.FindNotes -> if (local.about.isEmpty()) "прочитать последнюю заметку" else "найти заметку: ${local.about}"
             is LocalCommand.OpenApp -> "открыть приложение: ${local.app}"
+            is LocalCommand.ReadBook -> if (local.name.isEmpty()) "читать дальше последнюю книгу" else "читать книгу: ${local.name}"
+            LocalCommand.Discuss -> "поговорить о книге"
+            LocalCommand.Tale -> "рассказать сказку ребёнку"
             null -> "не команда"
         }
     }

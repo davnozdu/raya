@@ -21,7 +21,7 @@ import org.json.JSONObject
 /** KOReader with the owner's plugin reads the tale that [Storyteller] hands over, and gives the talk back, see raya.lua there. */
 class Reader(private val context: Context) {
     /** What comes back: [ended] is false when the child has called; [heard]: what was read last. */
-    data class Back(val id: String, val ended: Boolean, val heard: String, val percent: Int)
+    data class Back(val id: String, val ended: Boolean, val heard: String, val percent: Int, val title: String = "", val missing: Boolean = false)
 
     private val program get() = PROGRAMS.firstOrNull { try { context.packageManager.getPackageInfo(it, 0); true } catch (_: PackageManager.NameNotFoundException) { false } }
     val installed get() = program != null
@@ -61,7 +61,13 @@ class Reader(private val context: Context) {
         said?.getString("voice")?.ifEmpty { null } ?: voice
     } catch (e: IllegalArgumentException) { Log.i(TAG, "Skaz has no such door", e); voice } catch (e: SecurityException) { Log.i(TAG, "Skaz does not answer", e); voice }
 
-    fun open(from: Context, order: Intent): Boolean = try { from.startActivity(order.apply { clipData = ClipData.newRawUri("", data) }); true }
+    /** Any book of KOReader: [name] to find and read, empty for the last one, null to talk about what is being read. */
+    fun request(name: String?): Intent? = program?.let { context.packageManager.getLaunchIntentForPackage(it) }
+        ?.apply { if (name == null) putExtra("raya_call", "1") else putExtra("raya_book", name) }
+        // Another request each time, even when the book is on the screen already.
+        ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
+    fun open(from: Context, order: Intent): Boolean = try { from.startActivity(order.apply { if (data != null) clipData = ClipData.newRawUri("", data) }); true }
         catch (e: ActivityNotFoundException) { Log.w(TAG, "KOReader does not take the book", e); false } catch (e: SecurityException) { Log.w(TAG, "the book cannot be given", e); false }
 
     companion object {
@@ -72,7 +78,8 @@ class Reader(private val context: Context) {
             val state = intent?.getStringExtra("raya_state") ?: return null
             // Only the reader calls back: what it says goes to the AI as what was read.
             if (referrer?.scheme != "android-app" || referrer.host !in PROGRAMS) { Log.w(TAG, "somebody else calls: $referrer"); return null }
-            return Back(intent.getStringExtra("raya_tale").orEmpty(), state == "ended", intent.getStringExtra("raya_text").orEmpty().takeLast(4_000), intent.getStringExtra("raya_percent")?.toIntOrNull() ?: 0)
+            return Back(intent.getStringExtra("raya_tale").orEmpty(), state == "ended", intent.getStringExtra("raya_text").orEmpty().takeLast(4_000), intent.getStringExtra("raya_percent")?.toIntOrNull() ?: 0,
+                intent.getStringExtra("raya_title").orEmpty().take(200), state == "missing")
         }
     }
 }

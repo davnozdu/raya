@@ -265,6 +265,10 @@ class Settings(context: Context) {
     var storyLender by text("story_lender", "NOBODY")
     /** KOReader reads the tales, and not the book itself, see [Reader]. */
     var storyReader by flag("story_koreader", false)
+    /** «Расскажи сказку» opens the magic book instead of asking the AI. */
+    var storyByVoice by flag("story_by_voice", false)
+    /** «Почитай книгу …» and «давай обсудим книгу» go to KOReader. */
+    var booksByVoice by flag("books_by_voice", false)
     var storyOrders by text("story_orders", "")
     var storyLetter by text("story_letter", "")
     /** Only when a grown-up wants it: a few lines of what the child told, for the next talk. */
