@@ -9,9 +9,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** Private text only. Media and the original conversation log never enter the search index. */
-class QueryArchive private constructor(context: Context) : SQLiteOpenHelper(context, "questions.db", null, 1) {
+class QueryArchive private constructor(context: Context) : SQLiteOpenHelper(context, "questions.db", null, 2) {
     data class Entry(val id: Long, val at: Long, val contact: String, val body: String)
     private val settings = Settings(context)
+    val cloud = ArchiveSync(context)
     override fun onConfigure(db: SQLiteDatabase) {
         db.rawQuery("PRAGMA secure_delete=ON", null).use { it.moveToFirst() }
     }
@@ -22,8 +23,13 @@ class QueryArchive private constructor(context: Context) : SQLiteOpenHelper(cont
         db.execSQL("CREATE TRIGGER added AFTER INSERT ON entries BEGIN INSERT INTO words(docid,contact,body) VALUES(new.id,new.contact,new.body); END")
         db.execSQL("CREATE TRIGGER removed AFTER DELETE ON entries BEGIN DELETE FROM words WHERE docid=old.id; END")
         db.execSQL("CREATE TRIGGER changed AFTER UPDATE ON entries BEGIN UPDATE words SET contact=new.contact,body=new.body WHERE docid=old.id; END")
+        ArchiveSync.create(db)
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) ArchiveSync.create(db)
+    }
+
+    internal fun expire() = prune(writableDatabase)
 
     private fun prune(db: SQLiteDatabase) {
         val months = settings.archiveMonths
@@ -47,15 +53,18 @@ class QueryArchive private constructor(context: Context) : SQLiteOpenHelper(cont
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        cloud.schedule()
     }
 
     suspend fun tag(id: Long, name: String) = withContext(Dispatchers.IO) {
         writableDatabase.update("entries", ContentValues().apply { put("contact", name) }, "id=?", arrayOf(id.toString()))
+        cloud.schedule()
     }
 
     suspend fun delete(id: Long? = null) = withContext(Dispatchers.IO) {
         if (id == null) writableDatabase.delete("entries", null, null)
         else writableDatabase.delete("entries", "id=?", arrayOf(id.toString()))
+        cloud.schedule()
     }
 
     suspend fun search(query: String, before: Long = Long.MAX_VALUE) = withContext(Dispatchers.IO) {

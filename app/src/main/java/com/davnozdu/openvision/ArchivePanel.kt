@@ -53,6 +53,38 @@ internal fun ArchivePanel(settings: Settings, close: () -> Unit, use: (String) -
     var edit by remember { mutableStateOf<QueryArchive.Entry?>(null) }
     var error by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var linked by remember { mutableStateOf(archive.cloud.linked) }
+    var status by remember { mutableStateOf("") }
+    var offer by remember { mutableStateOf(false) }
+    var syncing by remember { mutableStateOf(false) }
+    fun sync() {
+        syncing = true
+        status = "Синхронизация…"
+        scope.launch {
+            status = runCatching { archive.cloud.sync(); refresh++; "Архив синхронизирован" }
+                .getOrElse { "Сервер недоступен. Записи остались на устройстве." }
+            syncing = false
+        }
+    }
+    val file = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            syncing = true
+            runCatching {
+                val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)!!.bufferedReader().use { input ->
+                        val buffer = CharArray(2048)
+                        val n = input.read(buffer)
+                        require(n in 1 until buffer.size)
+                        String(buffer, 0, n)
+                    }
+                }
+                archive.cloud.connect(text)
+                linked = true
+                sync()
+            }.onFailure { syncing = false; status = "Проверьте файл подключения и доступ к серверу." }
+        }
+    }
+    LaunchedEffect(Unit) { if (linked) sync() }
     val date = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
     LaunchedEffect(query, before, refresh) {
         delay(160)
@@ -66,6 +98,15 @@ internal fun ArchivePanel(settings: Settings, close: () -> Unit, use: (String) -
                     Text("Архив Раи", style = MaterialTheme.typography.headlineSmall)
                     TextButton(onClick = close) { Text("Закрыть") }
                 }
+                Row {
+                    TextButton(enabled = !syncing, onClick = { if (linked) sync() else offer = true }) {
+                        Text(if (linked) "Синхронизировать" else "Подключить Cloudflare")
+                    }
+                    if (linked) TextButton(enabled = !syncing, onClick = {
+                        scope.launch { archive.cloud.disconnect(); linked = false; status = "Отключено. Копия на сервере сохранена." }
+                    }) { Text("Отключить") }
+                }
+                if (status.isNotEmpty()) Text(status, style = MaterialTheme.typography.bodySmall)
                 Text("Хранить на телефоне")
                 Row {
                     listOf(0 to "Всегда", 3 to "3 мес.", 6 to "6 мес.", 12 to "Год").forEach { (n, title) ->
@@ -101,6 +142,10 @@ internal fun ArchivePanel(settings: Settings, close: () -> Unit, use: (String) -
                 }
             }
         }
+        if (offer) AlertDialog(onDismissRequest = { offer = false }, title = { Text("Личный архив Cloudflare") },
+            text = { Text("Выберите свой файл подключения. Весь текст архива и контакты будут зашифрованы и синхронизированы. Изменение срока и удаление действуют на всех подключённых устройствах. Храните файл как пароль.") },
+            confirmButton = { TextButton(onClick = { offer = false; file.launch("*/*") }) { Text("Выбрать файл") } },
+            dismissButton = { TextButton(onClick = { offer = false }) { Text("Отмена") } })
         edit?.let { row ->
             var label by remember(row.id) { mutableStateOf(row.contact) }
             AlertDialog(onDismissRequest = { edit = null }, title = { Text("Контакт для поиска") },
@@ -114,7 +159,7 @@ internal fun ArchivePanel(settings: Settings, close: () -> Unit, use: (String) -
                 text = { Text("Записи за пределами срока будут удалены безвозвратно. Исходные разговоры в истории голосового помощника хранятся отдельно.") },
                 confirmButton = { TextButton(onClick = {
                     scope.launch {
-                        if (n < 0) archive.delete() else { settings.archiveMonths = n; months = n }
+                        if (n < 0) archive.delete() else { settings.archiveMonths = n; months = n; archive.cloud.schedule() }
                         chosen = emptyMap(); refresh++; confirm = null
                     }
                 }) { Text("Подтвердить") } },
