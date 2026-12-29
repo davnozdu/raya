@@ -1,6 +1,7 @@
 package com.davnozdu.openvision
 
 import com.davnozdu.openvision.translate.Figures
+import com.davnozdu.openvision.translate.Glossary
 import com.davnozdu.openvision.translate.Lang
 import com.davnozdu.openvision.translate.Manner
 import com.davnozdu.openvision.translate.Phrases
