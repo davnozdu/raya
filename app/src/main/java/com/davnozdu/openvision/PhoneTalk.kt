@@ -1,6 +1,7 @@
 package com.davnozdu.openvision
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -29,8 +30,8 @@ import org.json.JSONException
 /** A talk of a child with somebody made up, over the phone's own microphone and speaker. What is said is not kept, and none of the phone's commands are within reach. */
 abstract class PhoneTalk(protected val context: Context, protected val scope: CoroutineScope, protected val settings: Settings) {
     enum class Step { IDLE, SPEAKING, LISTENING, THINKING, WAITING, TALE }
-    /** [tale]: ready to be handed over to the reading program; [title]: what is being read here. */
-    data class View(val step: Step = Step.IDLE, val said: String = "", val trouble: String = "", val tale: String = "", val title: String = "")
+    /** [tale]: ready to be handed over to the reading program; [title]: what is being read here; [order]: a book to be opened there. */
+    data class View(val step: Step = Step.IDLE, val said: String = "", val trouble: String = "", val tale: String = "", val title: String = "", val order: Intent? = null)
 
     val view = MutableStateFlow(View())
     protected var speaker: Speaker? = null

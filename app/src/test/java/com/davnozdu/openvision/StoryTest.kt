@@ -88,6 +88,34 @@ class StoryTest {
         assertNull(Story.plain("Просто текст").first)
     }
 
+    @Test fun aTaleBecomesABookAndBack() {
+        val (title, text) = Story.plain(Story.book("Кот & <пёс>", "Жил кот.\n\nПришёл «пёс» & сел.\u0001"))
+        assertEquals("Кот & <пёс>", title)
+        assertTrue(text, text.endsWith("Жил кот.\nПришёл «пёс» & сел."))
+        assertEquals("Мороз & Ко", Story.title("<metadata><dc:title id=\"t\">Мороз &amp; Ко</dc:title></metadata>"))
+        assertNull(Story.title("<metadata/>"))
+        assertEquals(1, Story.letter(0, 500))
+        assertEquals(250, Story.letter(50, 500))
+        assertEquals(499, Story.letter(100, 500))
+    }
+
+    @Test fun aBookOfAnotherProgramKeepsItsFile() {
+        val dir = File.createTempFile("tales", "").apply { delete(); mkdirs() }
+        try {
+            val book = Tales(dir).add("Щелкунчик", "", "content://books/1", epub = true)
+            val same = Tales(dir).all().single()
+            assertEquals(book, same)
+            assertTrue(same.closed)
+            assertFalse(same.done)
+            Tales(dir).mark(book.id, 40)
+            assertEquals(40, Tales(dir).open()!!.percent)
+            Tales(dir).mark(book.id, 100)
+            assertTrue(Tales(dir).all().single().done)
+            assertFalse(Tales(dir).add("Щелкунчик", "Текст").closed)
+            assertEquals("", Tales(dir).all().single().source)
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun soundOfAnotherEngineIsTaken() {
         fun wav(rate: Int, channels: Int, samples: ShortArray, said: Int = samples.size * 2) = ByteBuffer.allocate(44 + samples.size * 2).order(ByteOrder.LITTLE_ENDIAN).apply {
             put("RIFF".toByteArray()); putInt(36 + samples.size * 2); put("WAVEfmt ".toByteArray()); putInt(16); putShort(1); putShort(channels.toShort()); putInt(rate)

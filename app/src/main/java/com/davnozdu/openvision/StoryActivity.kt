@@ -29,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +56,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.Charset
+import java.util.zip.ZipInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -82,10 +84,25 @@ class StoryActivity : ComponentActivity() {
         enableEdgeToEdge()
         sample = folder().listFiles()?.firstOrNull()
         setContent { AppTheme { Screen() } }
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) accept(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); accept(intent) }
+
+    /** KOReader gives the talk back. */
+    private fun accept(intent: Intent) {
+        val back = Reader.back(intent, referrer) ?: return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { trouble = "Без микрофона книга не услышит ребёнка."; return }
+        AssistantService.stop(this)
+        hush()
+        talking = true
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        book.back(back)
     }
 
     override fun onStart() { super.onStart(); refresh() }
-    override fun onStop() { hush(); finishTalk(); super.onStop() }
+    /** While KOReader reads, the talk waits for it. */
+    override fun onStop() { hush(); if (book.away == null) finishTalk(); super.onStop() }
     override fun onDestroy() { book.close(); super.onDestroy() }
 
     /** Coming back from Skaz, the new voice is there. */
@@ -154,16 +171,30 @@ class StoryActivity : ComponentActivity() {
                 for (uri in uris) {
                     val name = name(uri) ?: "Сказка"
                     try {
+                        val file = kept(uri)
+                        if (name.endsWith(".epub", true) || contentResolver.getType(uri) == "application/epub+zip") {
+                            if (!file) throw IOException()
+                            book.tales.add(epub(uri) ?: name.substringBeforeLast('.').replace('_', ' '), "", uri.toString(), epub = true)
+                            continue
+                        }
                         val bytes = (contentResolver.openInputStream(uri) ?: throw IOException()).use { it.readBytes() }
-                        val (title, text) = Story.plain(decode(bytes))
+                        val raw = decode(bytes)
+                        val (title, text) = Story.plain(raw)
                         if (text.count { it.isLetter() } < 50) throw IOException()
-                        book.tales.add(title ?: name.substringBeforeLast('.').replace('_', ' '), text)
+                        book.tales.add(title ?: name.substringBeforeLast('.').replace('_', ' '), text, if (file && raw.contains("<FictionBook")) uri.toString() else "")
                     } catch (e: IOException) { bad += name } catch (e: SecurityException) { bad += name }
                 }
             }
             tales = withContext(Dispatchers.IO) { book.tales.all() }
-            trouble = if (bad.isEmpty()) "" else "Не прочитались: ${bad.joinToString()}. Подходят файлы txt и fb2."
+            trouble = if (bad.isEmpty()) "" else "Не прочитались: ${bad.joinToString()}. Подходят файлы txt, fb2 и epub из памяти телефона."
         }
+    }
+
+    /** KOReader opens the file itself, also tomorrow. */
+    private fun kept(uri: Uri) = try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); true } catch (_: SecurityException) { false }
+
+    private fun epub(uri: Uri): String? = (contentResolver.openInputStream(uri) ?: throw IOException()).use { from ->
+        ZipInputStream(from).use { zip -> generateSequence { zip.nextEntry }.firstOrNull { it.name.endsWith(".opf", true) }?.let { Story.title(String(zip.readBytes(), Charsets.UTF_8)) } }
     }
 
     /** Old Russian files are not in UTF-8. */
@@ -194,13 +225,14 @@ class StoryActivity : ComponentActivity() {
     private fun finishTalk() {
         talking = false
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        book.stop()
+        book.leave()
         tales = book.tales.all()
     }
 
     @Composable
     private fun Screen() {
         val v by book.view.collectAsStateWithLifecycle()
+        LaunchedEffect(v.order) { v.order?.let { if (Reader(this@StoryActivity).open(this@StoryActivity, it)) book.handed() else book.unopened() } }
         BackHandler(talking) { finishTalk() }
         Column(Modifier.fillMaxSize().background(Palette.Back).systemBarsPadding().imePadding().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(14.dp)) {
             if (talking) Talk(v) else Prepare(v)
@@ -265,7 +297,16 @@ class StoryActivity : ComponentActivity() {
                 Key("Убрать") { book.tales.remove(tale.id); tales = book.tales.all() }
             }
         }
-        Keys { Key("Добавить книги txt и fb2") { books.launch(arrayOf("text/*", "application/x-fictionbook+xml", "application/octet-stream")) } }
+        Keys { Key("Добавить книги epub, fb2, txt") { books.launch(arrayOf("application/epub+zip", "text/*", "application/x-fictionbook+xml", "application/fb2", "application/xml", "application/octet-stream")) } }
+        var far by remember { mutableStateOf(settings.storyReader) }
+        Text("Кто читает вслух", color = Palette.Muted)
+        Keys {
+            Key("Сама «Рая»", !far) { far = false; settings.storyReader = false }
+            Key("KOReader", far) { far = true; settings.storyReader = true }
+        }
+        if (far) Text(if (Reader(this@StoryActivity).installed) "Нужен плагин «Аудиокнига» 0.7.0.9. Разговор ведёт «Рая», а книга открывается в KOReader и читается тем же голосом. В подготовленной в «Сказе» книге звучат ещё голоса героев и музыка. Кнопка «Позвать Раю» возвращает разговор. В первый раз KOReader спросит разрешения, попробуйте без ребёнка."
+            else "KOReader на телефоне не найден.", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
+        else if (tales.any { it.closed }) Text("Книги epub читает только KOReader.", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
         var about by remember { mutableStateOf("") }
         Entry("О чём сочинить новую сказку", "") { about = it }
         Keys { Key(if (writing) "Сочиняю…" else "Сочинить заранее", writing) { write(about) } }

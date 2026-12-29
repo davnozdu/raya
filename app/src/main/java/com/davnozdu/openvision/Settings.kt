@@ -263,6 +263,8 @@ class Settings(context: Context) {
     /** The magic book, see [Storyteller]: a voice of Skaz by its name, and whose it is. */
     var storyVoice by text("story_voice", "")
     var storyLender by text("story_lender", "NOBODY")
+    /** KOReader reads the tales, and not the book itself, see [Reader]. */
+    var storyReader by flag("story_koreader", false)
     var storyOrders by text("story_orders", "")
     var storyLetter by text("story_letter", "")
     /** Only when a grown-up wants it: a few lines of what the child told, for the next talk. */

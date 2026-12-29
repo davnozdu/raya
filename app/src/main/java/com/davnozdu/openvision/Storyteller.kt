@@ -11,6 +11,7 @@ import com.davnozdu.openvision.text.SentenceSplitter
 import com.davnozdu.openvision.text.SpeechText
 import com.davnozdu.openvision.text.Story
 import com.davnozdu.openvision.text.Story.Wish
+import com.davnozdu.openvision.tools.Player
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +26,12 @@ import org.json.JSONObject
 class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) : PhoneTalk(context, scope, settings) {
     val tales = Tales(File(context.filesDir, "tales"))
     val skaz = Skaz(context)
+    private val reader = Reader(context)
+    /** The tale that KOReader is reading now, handed over in this talk. */
+    var away: Tales.Tale? = null
+        private set
+    /** What KOReader has read last: the text of its books is not known here. */
+    private var last = ""
 
     private val history = mutableListOf<JSONObject>()
     private var reading: Tales.Tale? = null
@@ -58,6 +65,8 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
 
     fun begin() = lead {
         reading = null
+        away = null
+        last = ""
         history.clear()
         told = false
         // The first phrase of a voice takes seconds; it also shows whether the voice is there at all.
@@ -76,7 +85,35 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
     /** The screen was touched: the book falls silent and listens. */
     fun touched() = lead {
         val tale = reading?.let { r -> tales.all().firstOrNull { it.id == r.id } }
+        // KOReader reads on behind the screen.
+        if (away != null) { Player.pause(context); away = null }
         if (tale == null) { choose(tales.open()); return@lead }
+        talk(tale, called = false)
+    }
+
+    /** KOReader gives the talk back: the child has called, or the book is over. */
+    fun back(from: Reader.Back) = lead {
+        away = null
+        last = from.heard
+        val tale = tales.all().firstOrNull { it.id == from.id }
+        if (!lent && settings.storyVoice.isNotEmpty()) { lent = skaz.say("Здравствуй!", settings.storyVoice, WARM_MS) != null; dress(speaker!!) }
+        reading = tale
+        if (tale == null) { choose(tales.open()); return@lead }
+        if (from.ended) { over(tale); return@lead }
+        val now = tale.copy(at = Story.letter(from.percent, tale.length))
+        tales.mark(tale.id, now.at)
+        view.update { it.copy(title = tale.title) }
+        say(Story.CALLED)
+        talk(now, called = true)
+    }
+
+    /** The book did not open there. */
+    fun unopened() = lead { val tale = away; away = null; if (tale != null) here(tale) }
+    fun leave() { away = null; stop() }
+    fun handed() { view.update { it.copy(order = null) } }
+
+    /** [called]: the reading goes on in another program, so it is asked about and does not simply go on. */
+    private suspend fun talk(tale: Tales.Tale, called: Boolean) {
         view.update { it.copy(title = tale.title) }
         var heard = listen(7_000)
         var wish = heard?.let(Story::wish)
@@ -84,6 +121,13 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
         // The book has asked something itself: it waits for the answer before it reads on, and «завтра» in it ends nothing.
         while (heard != null && wish == null) {
             next = answer(heard, tale)
+            if (called && next == Next.Same && !asks) {
+                say(Story.GO)
+                heard = listen(9_000)
+                wish = heard?.let(Story::wish)
+                if (wish == Wish.NO) wish = Wish.ENOUGH
+                continue
+            }
             heard = if (next == Next.Same && asks) listen(9_000) else null
             wish = heard?.let(Story::order)
         }
@@ -152,6 +196,27 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
     }
 
     private suspend fun read(tale: Tales.Tale) {
+        if ((settings.storyReader || tale.closed) && hand(tale)) return
+        here(tale)
+    }
+
+    private suspend fun hand(tale: Tales.Tale): Boolean {
+        if (!reader.installed) return false
+        step(Step.THINKING)
+        val order = reader.order(tale, tales, if (lent) settings.storyVoice else "") ?: return false
+        reading = tale
+        say(Story.HAND)
+        // It is begun, even if nobody comes back to tell how far it went.
+        tales.mark(tale.id, if (tale.done) 1 else tale.at.coerceAtLeast(1))
+        away = tale
+        view.update { it.copy(step = Step.TALE, title = tale.title, said = "", order = order) }
+        return true
+    }
+
+    /** The book reads it itself. */
+    private suspend fun here(tale: Tales.Tale) {
+        if (tale.closed) { reading = null; say(Story.SHUT); step(Step.WAITING); return }
+        last = ""
         reading = tale
         val text = tales.text(tale.id)
         var from = if (tale.at >= text.length) 0 else tale.at
@@ -182,8 +247,13 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
         }
         speaker?.awaitSilence()
         place = -1
+        over(tale)
+    }
+
+    private suspend fun over(tale: Tales.Tale) {
         reading = null
-        tales.mark(tale.id, text.length)
+        last = ""
+        tales.mark(tale.id, tale.length)
         view.update { it.copy(title = "") }
         say(Story.END)
         choose(null)
@@ -207,6 +277,8 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
 
     private suspend fun recall(tale: Tales.Tale): String {
         val before = tales.text(tale.id).take(tale.at).takeLast(BEFORE)
+        // Without the text there is nothing to recall, and nothing is made up.
+        if (before.length < 200) return Story.left(tale.title)
         val what = try { withTimeoutOrNull(RECALL_MS) { settings.client(false).reply(listOf(LlmClient.message("user", Story.recap(tale.title, before))), null) {}.content.trim() } }
             catch (e: IOException) { Log.i(TAG, "no recap", e); null } catch (e: JSONException) { null }
         return (Story.left(tale.title) + " " + what.orEmpty()).trim()
@@ -228,7 +300,7 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
         val all = tales.all()
         history += LlmClient.message("user", heard)
         while (history.size > MEMORY) history.removeAt(0)
-        val before = tale?.let { tales.text(it.id).take(it.at).takeLast(BEFORE) }.orEmpty()
+        val before = if (tale == null) "" else last.takeLast(BEFORE).ifEmpty { tales.text(tale.id).take(tale.at).takeLast(BEFORE) }
         val order = Story.prompt(child, lender, settings.storyOrders, all.take(40).map { t -> "«${t.title}»" + if (t.begun) " (прочитано ${t.percent}%)" else if (t.done) " (прочитана)" else "" }, tale?.title.orEmpty(), before, if (settings.storyKeeps) settings.storyMemory else "")
         val splitter = SentenceSplitter()
         val said = StringBuilder()

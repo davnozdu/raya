@@ -59,6 +59,26 @@ ${Frost.LIVELY}
         if (title.isNotEmpty()) append("\nСейчас читается «$title». Отвечай только по прочитанному, а что будет дальше, не рассказывай. Прочитано до этого места:\n…").append(before)
     }
 
+    const val HAND = "Открываю книгу. Захочешь поговорить, нажми «Позвать Раю»."
+    const val CALLED = "Я слушаю!"
+    const val GO = "Читаем дальше?"
+
+    const val SHUT = "Эта книга сейчас не открывается. Позови, пожалуйста, взрослого."
+
+    /** How far a tale of [length] letters is read at [percent]; it is begun and not over. */
+    fun letter(percent: Int, length: Int) = (length * percent.toLong() / 100).toInt().coerceIn(1, (length - 1).coerceAtLeast(1))
+
+    /** The name of an epub, from its description. */
+    fun title(opf: String) = Regex("(?s)<dc:title[^>]*>(.*?)</dc:title>").find(opf)?.groupValues?.get(1)?.replace("&quot;", "\"")?.replace("&#160;", " ")?.replace("&lt;", "<")?.replace("&gt;", ">")?.replace("&amp;", "&")?.trim()?.ifEmpty { null }
+
+    /** A tale as a file that KOReader opens. */
+    fun book(title: String, text: String): String {
+        fun clean(s: String) = s.replace(Regex("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F]"), "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        return "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<FictionBook xmlns=\"http://www.gribuser.ru/xml/fictionbook/2.0\"><description><title-info><genre>child_tale</genre><book-title>${clean(title)}</book-title><lang>ru</lang></title-info></description>" +
+            "<body><section><title><p>${clean(title)}</p></title>\n" + lines.joinToString("\n") { "<p>${clean(it)}</p>" } + "\n</section></body></FictionBook>\n"
+    }
+
     fun recap(title: String, before: String) = "Ребёнку читают сказку «$title» и сейчас продолжат с того места, где остановились. Напомни одним-двумя короткими предложениями для маленького ребёнка, что случилось перед этим. " +
         "Только по тексту, без вступления и без догадок о том, что дальше.\n\n…$before"
 
