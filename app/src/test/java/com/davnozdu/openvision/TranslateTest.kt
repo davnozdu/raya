@@ -94,6 +94,16 @@ class TranslateTest {
         assertTrue("into English. Note" in Lang.ask("Вы где?", Lang.RU, Lang.EN, Manner.POLITE))
     }
 
+    @Test fun everydayWordsAreExplainedToTheModel() {
+        assertEquals("Refer to the translation below:\nперевёл → poslal jsem\n\n", Glossary.hint("Перевёл тебе 1500 крон.", Lang.CS))
+        assertEquals("Refer to the translation below:\nкв. → apt.\n\n", Glossary.hint("Нова 15, кв. 7", Lang.EN))
+        assertTrue("byt\n\nTranslate the following Russian text into Czech. Note" in Lang.ask("Нова 15, кв. 7", Lang.RU, Lang.CS))
+        for (said in listOf("Перевёл книгу на чешский.", "Хочу скинуть вес.", "Мастер спорта живёт рядом.", "Удобно сидеть?", "Кинь мяч!", "Человек пришёл.")) assertEquals(said, "", Glossary.hint(said, Lang.CS))
+        // Where there is nothing to say in this language.
+        assertEquals("", Glossary.hint("Перевёл 1500 крон", Lang.NL))
+        assertEquals("", Glossary.hint("Буду через полчаса", Lang.CS))
+    }
+
     private val phrases = Phrases(File("src/main/assets/phrases.tsv").readLines())
 
     @Test fun `knows the frequent signs without a model`() {
