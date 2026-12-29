@@ -61,9 +61,10 @@ class Reader(private val context: Context) {
         said?.getString("voice")?.ifEmpty { null } ?: voice
     } catch (e: IllegalArgumentException) { Log.i(TAG, "Skaz has no such door", e); voice } catch (e: SecurityException) { Log.i(TAG, "Skaz does not answer", e); voice }
 
-    /** Any book of KOReader: [name] to find and read, empty for the last one, null to talk about what is being read. */
-    fun request(name: String?): Intent? = program?.let { context.packageManager.getLaunchIntentForPackage(it) }
-        ?.apply { if (name == null) putExtra("raya_call", "1") else putExtra("raya_book", name) }
+    /** Any book of KOReader: [name] to find and read, empty for the last one, null to talk about what is being read.
+     * [voice]: null leaves the one it has, empty is the usual one of KOReader. */
+    fun request(name: String?, voice: String? = null): Intent? = program?.let { context.packageManager.getLaunchIntentForPackage(it) }
+        ?.apply { if (name == null) putExtra("raya_call", "1") else { putExtra("raya_book", name); voice?.let { putExtra("raya_voice", it) } } }
         // Another request each time, even when the book is on the screen already.
         ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
 

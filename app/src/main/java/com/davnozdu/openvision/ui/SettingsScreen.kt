@@ -170,16 +170,16 @@ private fun Root(settings: Settings, glasses: GlassesStatus, open: (Page) -> Uni
         Divider()
         Item(Icons.Speaker, "Голос помощника", NativeTts.VOICES.getOrNull(settings.voice)?.second.orEmpty()) { open(Page.VOICE) }
     }
-    Title("Книги и дети")
+    Title("Книги")
     Card {
         var books by remember { mutableStateOf(settings.booksByVoice) }
         Item(Icons.Note, "Книги голосом", if (books) "Включено" else "Выключено") { books = !books; settings.booksByVoice = books }
         Divider()
-        Item(Icons.Voice, "Родной голос", "Сказки ребёнку", onClick = actions.story)
+        Item(Icons.Voice, "Родной голос", "Книги и сказки", onClick = actions.story)
         Divider()
         Item(Icons.Heart, "Дед Мороз", "Новый год", onClick = actions.holiday)
     }
-    Note("«Книги голосом»: «почитай книгу …», «продолжи книгу» и «давай обсудим книгу» в KOReader с плагином «Аудиокнига» от 0.7.1.0.")
+    Note("«Книги голосом»: «почитай книгу …», «продолжи книгу» и «давай обсудим книгу»: любая книга из KOReader с плагином «Аудиокнига» от 0.7.1.1.")
     Title("Управление и звук")
     Card { Item(Icons.Glasses, "Вызов касанием", if (settings.headphones.isEmpty()) "Очки" else "Очки и наушники") { open(Page.GESTURES) } }
     Card { Item(Icons.Home, "Умный дом", if (!settings.homeReady) "Не подключён" else if (settings.homeReadAt > 0) "Подключён" else "Не проверен") { open(Page.HOME) } }

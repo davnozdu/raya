@@ -267,7 +267,7 @@ class StoryActivity : ComponentActivity() {
     @Composable
     private fun Prepare(v: PhoneTalk.View) {
         Text("Родной голос", color = Palette.Heading, style = MaterialTheme.typography.headlineSmall)
-        Text("Волшебная книга читает ребёнку сказки голосом близкого человека, болтает с ним обо всём и помнит, где вы остановились. Она говорит, что она книга, и за этого человека не отвечает.", color = Palette.Muted)
+        Text("Голос близкого человека читает любые книги, которые вы просите у «Раи»: «почитай книгу …». А «волшебная книга» рассказывает им сказки ребёнку, болтает с ним обо всём и помнит, где вы остановились. Она говорит, что она книга, и за этого человека не отвечает.", color = Palette.Muted)
 
         Head("Голос")
         Text("Запись 6–10 секунд спокойной речи в тишине. Берите голос только с согласия того, чей он.", color = Palette.Muted)
@@ -293,11 +293,18 @@ class StoryActivity : ComponentActivity() {
             if (chosen != null) Keys { Key(if (v.step == Step.IDLE) "Послушать, как читает" else "Остановить", v.step != Step.IDLE) { if (v.step == Step.IDLE) book.sample() else book.stop() } }
             if (v.trouble.isNotEmpty()) Text(v.trouble, color = Palette.Warn)
         }
+        var every by remember { mutableStateOf(settings.storyVoiceAll) }
+        Text("Что читать этим голосом", color = Palette.Muted)
+        Keys {
+            Key("Все книги", every) { every = true; settings.storyVoiceAll = true }
+            Key("Только сказки", !every) { every = false; settings.storyVoiceAll = false }
+        }
+        if (every) Text("Книги, открытые через «Раю», KOReader прочитает одним этим голосом, без голосов героев из «Сказа». Начатое в самом KOReader чтение не меняется.", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
         Text("Чей это голос", color = Palette.Muted)
         var lender by remember { mutableStateOf(settings.storyLender) }
         Keys { for (one in Story.Lender.entries) Key(one.title, one.name == lender) { lender = one.name; settings.storyLender = one.name } }
 
-        Head("Сказки")
+        Head("Сказки для ребёнка")
         for (tale in tales) {
             Text(tale.title + if (tale.done) ", прочитана" else if (tale.begun) ", прочитано ${tale.percent}%" else "", color = Color.White)
             Keys {
@@ -314,7 +321,7 @@ class StoryActivity : ComponentActivity() {
             Key("Сама «Рая»", !far) { far = false; settings.storyReader = false }
             Key("KOReader", far) { far = true; settings.storyReader = true }
         }
-        if (far) Text(if (Reader(this@StoryActivity).installed) "Нужен плагин «Аудиокнига» 0.7.0.9. Разговор ведёт «Рая», а книга открывается в KOReader и читается тем же голосом. В подготовленной в «Сказе» книге звучат ещё голоса героев и музыка. Кнопка «Позвать Раю» возвращает разговор. В первый раз KOReader спросит разрешения, попробуйте без ребёнка."
+        if (far) Text(if (Reader(this@StoryActivity).installed) "Нужен плагин «Аудиокнига» 0.7.1.1. Разговор ведёт «Рая», а книга открывается в KOReader и читается тем же голосом. В подготовленной в «Сказе» книге звучат ещё голоса героев и музыка. Кнопка «Позвать Раю» возвращает разговор. В первый раз KOReader спросит разрешения, попробуйте без ребёнка."
             else "KOReader на телефоне не найден.", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
         else if (tales.any { it.closed }) Text("Книги epub читает только KOReader.", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
         var about by remember { mutableStateOf("") }

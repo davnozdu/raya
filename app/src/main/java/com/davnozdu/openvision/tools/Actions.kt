@@ -94,7 +94,7 @@ object Actions {
 
     /** [book]: its name, empty for the last one; null: to talk about what is being read. Null when KOReader is not there. */
     fun book(context: Context, book: String?): String? =
-        com.davnozdu.openvision.Reader(context).request(book)?.let { start(context, it, if (book == null) "" else "Открываю книгу.") }
+        com.davnozdu.openvision.Reader(context).request(book, com.davnozdu.openvision.Settings(context).run { if (storyVoiceAll) storyVoice else "" })?.let { start(context, it, if (book == null) "" else "Открываю книгу.") }
 
     fun tale(context: Context): String? =
         start(context, Intent(context, com.davnozdu.openvision.StoryActivity::class.java).putExtra("begin", true), "")

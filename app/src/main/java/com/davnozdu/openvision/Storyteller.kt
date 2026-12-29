@@ -112,7 +112,7 @@ class Storyteller(context: Context, scope: CoroutineScope, settings: Settings) :
         if (book.missing) {
             say(BookTalk.MISSING)
             val name = listen(9_000)
-            val order = if (name == null) null else reader.request(name)
+            val order = if (name == null) null else reader.request(name, if (settings.storyVoiceAll) settings.storyVoice else "")
             if (order == null) { say(BookTalk.GIVEN_UP); step(Step.WAITING) } else view.update { it.copy(step = Step.THINKING, order = order) }
             return
         }
