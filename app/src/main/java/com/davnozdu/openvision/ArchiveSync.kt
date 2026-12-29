@@ -138,7 +138,7 @@ class ArchiveSync(private val context: Context) {
                 } ?: break
                 val sent = config.post(JSONObject().put("after",0).put("item",item.first))
                 db.execSQL("UPDATE replica SET seq=?,dirty=CASE WHEN dirty=? THEN 0 ELSE dirty END WHERE id=?",
-                    arrayOf(sent.getLong("seq"),item.second,item.first.getString("id")))
+                    arrayOf<Any>(sent.getLong("seq"),item.second,item.first.getString("id")))
             }
         }
     }
@@ -151,10 +151,10 @@ class ArchiveSync(private val context: Context) {
         val local = row?.first
         if (value.optBoolean("deleted")) {
             if (local != null) db.delete("entries","id=?",arrayOf(local.toString()))
-            db.execSQL("INSERT OR REPLACE INTO replica VALUES(?,NULL,?,0)",arrayOf(id,seq))
+            db.execSQL("INSERT OR REPLACE INTO replica VALUES(?,NULL,?,0)",arrayOf<Any>(id,seq))
         } else if (row != null && row.third > 0) {
             // A pending local deletion wins over an edit made while disconnected.
-            db.execSQL("UPDATE replica SET seq=? WHERE id=?",arrayOf(seq,id))
+            db.execSQL("UPDATE replica SET seq=? WHERE id=?",arrayOf<Any>(seq,id))
         } else {
             val data = android.content.ContentValues().apply {
                 put("stamp",value.getLong("at")); put("contact",value.getString("label")); put("body",value.getString("text"))
@@ -162,7 +162,7 @@ class ArchiveSync(private val context: Context) {
             val key = if (local == null) db.insertOrThrow("entries",null,data) else {
                 db.update("entries",data,"id=?",arrayOf(local.toString())); local
             }
-            db.execSQL("INSERT OR REPLACE INTO replica VALUES(?,?,?,0)",arrayOf(id,key,seq))
+            db.execSQL("INSERT OR REPLACE INTO replica VALUES(?,?,?,0)",arrayOf<Any>(id,key,seq))
         }
     }
 
