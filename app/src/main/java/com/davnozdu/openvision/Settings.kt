@@ -242,6 +242,10 @@ class Settings(context: Context) {
     fun allows(access: com.davnozdu.openvision.tools.Access) = prefs.getBoolean(access.word, false)
     fun allow(access: com.davnozdu.openvision.tools.Access, on: Boolean) = prefs.edit().putBoolean(access.word, on).apply()
     /** How many talks the history keeps; 0 keeps none. */
+    var archiveMonths by number("archive_months", 0)
+    var privateQuestions by flag("private_questions", false)
+    var readAnswers by flag("read_answers", false)
+    var originalLanguage by flag("original_language", false)
     var keepTalks by number("keep_talks", 100)
     var keepPictures by flag("keep_pictures", true)
     var autoUpdate by flag("auto_update", true)

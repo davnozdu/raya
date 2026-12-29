@@ -1394,9 +1394,16 @@ class Assistant(
     }
 
     /** Only conversations in which the user said something are worth keeping. */
+    private var privateTalk = settings.privateQuestions
     private suspend fun remember() {
+        if (settings.privateQuestions || privateTalk) return
         val lines = state.value.lines
         if (settings.keepTalks == 0 || lines.none { it.fromUser || it.media.isNotEmpty() }) return
+        runCatching {
+            QueryArchive.get(context).save(startedAt, "", lines.joinToString("\n") {
+                (if (it.fromUser) "Я — " else "Рая — ") + it.text
+            }, voice = true)
+        }
         try { History.save(context, Conversation(startedAt, lines), settings.keepTalks) } catch (e: IOException) { Log.w(TAG, "history not saved", e) }
     }
 
@@ -1621,12 +1628,13 @@ class Assistant(
     private fun line(fromUser: Boolean, text: String) {
         // After a long silence it is another talk: what «it» was an hour ago only confuses.
         val now = System.currentTimeMillis()
-        if (now - lastLineAt > TALK_GAP_MS && !state.value.meeting) startAnew()
+        if (privateTalk != settings.privateQuestions || (now - lastLineAt > TALK_GAP_MS && !state.value.meeting)) startAnew()
         lastLineAt = now
         state.update { it.copy(lines = (it.lines + Line(fromUser, text)).takeLast(500)) }
     }
 
     private fun startAnew() {
+        privateTalk = settings.privateQuestions
         history.clear()
         deepBefore = false
         startedAt = System.currentTimeMillis()
@@ -1644,7 +1652,7 @@ class Assistant(
 
     /** The picture as the model saw it. The answer does not wait for it to be written. */
     private fun keep(photo: Photo, detailed: Boolean, said: String? = null) {
-        if (settings.keepTalks == 0 || !settings.keepPictures) return
+        if (privateTalk || settings.privateQuestions || settings.keepTalks == 0 || !settings.keepPictures) return
         val name = "${System.currentTimeMillis()}.jpg"
         attach(listOf(name), toUser = true, said)
         scope.launch(Dispatchers.IO) {
