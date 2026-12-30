@@ -1,9 +1,9 @@
 package com.davnozdu.openvision
 
-import android.accessibilityservice.AccessibilityButtonController
 import android.accessibilityservice.AccessibilityService
 import android.app.KeyguardManager
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
@@ -12,26 +12,32 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.davnozdu.openvision.text.PageNode
 import com.davnozdu.openvision.text.PageText
 import com.davnozdu.openvision.tools.WebPage
+import com.davnozdu.openvision.ui.AskButton
 import java.lang.ref.WeakReference
 import kotlin.concurrent.thread
 
 /** No event history. Takes one snapshot of the text only when the owner asks for it: of a page or anything else that scrolls the whole, not only what is seen of it.
- * It is asked for by the tile of the quick settings, aloud, or by a shortcut of Android: both volume keys or a button that is always on the screen. */
+ * It is asked for by her button over the other apps, by the tile of the quick settings, or aloud. */
 class ScreenReader : AccessibilityService() {
     @Volatile private var busy = false
-    private val button = object : AccessibilityButtonController.AccessibilityButtonCallback() {
-        override fun onClicked(controller: AccessibilityButtonController) { if (!locked) ask() }
-    }
+    private val settings by lazy { Settings(this) }
+    private var button: AskButton? = null
     private val locked get() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
-    private fun ask() {
+    private fun arrange() {
+        if (settings.askButton) (button ?: AskButton(this, settings) { if (!locked) ask() }.also { button = it }).show()
+        else { button?.hide(); button = null }
+    }
+
+    /** [shade]: the quick settings are still open. */
+    private fun ask(shade: Boolean = false) {
         if (busy) return
         busy = true
         // Every piece is asked of the other app, and a long page has thousands.
         thread(name = "page") {
             var text = ""; var link: String? = null
             try {
-                val root = front()
+                val root = front(shade)
                 if (root != null && root.packageName != packageName) {
                     val began = SystemClock.elapsedRealtime()
                     val look = Look(began + PATIENCE_MS)
@@ -50,11 +56,15 @@ class ScreenReader : AccessibilityService() {
     }
 
     /** The app in front. The quick settings take a moment to go up from before it. */
-    private fun front(): AccessibilityNodeInfo? {
-        val until = SystemClock.elapsedRealtime() + SHADE_MS
+    private fun front(shade: Boolean): AccessibilityNodeInfo? {
+        val began = SystemClock.elapsedRealtime()
+        var back = false
         while (true) {
             rootInActiveWindow?.takeIf { it.packageName != "com.android.systemui" }?.let { return it }
-            if (SystemClock.elapsedRealtime() > until) return null
+            val waited = SystemClock.elapsedRealtime() - began
+            // Those of OnePlus stay open when they are told to close, but go like any window by «back».
+            if (shade && !back && waited > 700) { back = true; performGlobalAction(GLOBAL_ACTION_BACK) }
+            if (waited > SHADE_MS) return null
             SystemClock.sleep(60)
         }
     }
@@ -101,12 +111,15 @@ class ScreenReader : AccessibilityService() {
         /** Android lets her see the text of other apps. */
         val on get() = serving?.get() != null
 
-        /** Not by a shortcut of Android. Returns what keeps her from it, in words for the owner; empty: she is at it. */
-        fun call(): String {
+        /** The owner wants her button, or does not want it any more. */
+        fun arrange() { serving?.get()?.arrange() }
+
+        /** Without the button. [shade]: from the quick settings. Returns what keeps her from it, in words for the owner; empty: she is at it. */
+        fun call(shade: Boolean = false): String {
             val service = serving?.get() ?: return "Android ещё не разрешил мне видеть экран. Откройте мои настройки, там есть «Вопрос об экране»."
             if (service.locked) return "Сначала разблокируйте телефон."
-            service.performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
-            service.ask()
+            if (shade) service.performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+            service.ask(shade)
             return ""
         }
 
@@ -122,11 +135,15 @@ class ScreenReader : AccessibilityService() {
 
     override fun onServiceConnected() {
         serving = WeakReference(this)
-        accessibilityButtonController.registerAccessibilityButtonCallback(button)
+        arrange()
+    }
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        button?.lay()
     }
     override fun onDestroy() {
         if (serving?.get() === this) serving = null
-        accessibilityButtonController.unregisterAccessibilityButtonCallback(button)
+        button?.hide()
         super.onDestroy()
     }
     override fun onInterrupt() {}

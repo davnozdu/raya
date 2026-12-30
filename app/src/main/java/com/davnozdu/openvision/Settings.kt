@@ -182,6 +182,10 @@ class Settings(context: Context) {
     var goOnSeconds by number("go_on_seconds", 12)
     /** The talk is seen in a small window over the other apps. */
     var panel by flag("panel", true)
+    /** Her button over the other apps, and where the owner has put it. */
+    var askButton by flag("ask_button", true)
+    var askRight by flag("ask_right", true)
+    var askHeight by number("ask_height", 420)
     var glassesMic by flag("glasses_mic", true)
     /** Packages that get the glasses instead of the phone's camera. The root module reads this file when such an app starts. */
     private val cameraFile = java.io.File(context.applicationContext.filesDir, "camera_apps")

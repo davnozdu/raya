@@ -91,7 +91,7 @@ class AskModel(private val app: Application) : AndroidViewModel(app) {
                 else if (source == text && article.length > text.length) source = article.take(MOST)
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 Log.w(TAG, "no article", e)
-                if (shared != null) { if (source.isEmpty()) source = text; warning = "Не удалось взять статью по ссылке. Откройте её в браузере и позовите Раю из шторки или скажите «Прочитай экран»." }
+                if (shared != null) { if (source.isEmpty()) source = text; warning = "Не удалось взять статью по ссылке. Откройте её в браузере и нажмите кнопку Раи на экране." }
             } finally { opening = false }
         }
     }

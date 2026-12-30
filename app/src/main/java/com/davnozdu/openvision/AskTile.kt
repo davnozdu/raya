@@ -19,7 +19,7 @@ class AskTile : TileService() {
 
     override fun onClick() { if (isLocked) unlockAndRun(::ask) else ask() }
 
-    private fun ask() { if (ScreenReader.on) ScreenReader.call() else allow() }
+    private fun ask() { if (ScreenReader.on) ScreenReader.call(shade = true) else allow() }
 
     /** Where Android lets the owner allow it. */
     @SuppressLint("StartActivityAndCollapseDeprecated")

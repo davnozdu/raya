@@ -4,6 +4,7 @@ import com.davnozdu.openvision.text.Glance
 import com.davnozdu.openvision.text.PageNode
 import com.davnozdu.openvision.text.PageText
 import com.davnozdu.openvision.tools.WebPage
+import com.davnozdu.openvision.ui.Dock
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -55,6 +56,26 @@ class PageTest {
         assertFalse(talk.more)
         assertTrue(Glance.of("а".repeat(5_000)).more)
         assertEquals(emptyList<String>(), Glance.of(" \n ").start)
+    }
+
+    @Test fun theButtonStaysAtTheEdgeWhereItWasPut() {
+        val dock = Dock(right = true, height = 420)
+        assertEquals(1000 - 60 to 840 - 30, dock.corner(60, 60, 1000, 2000))
+        dock.drop(300, 1500, 1000, 2000)
+        assertFalse(dock.right)
+        assertEquals(0 to 1500 - 30, dock.corner(60, 60, 1000, 2000))
+        // Never under the bars of Android, and at the same height when the phone is turned.
+        dock.drop(900, 1999, 1000, 2000)
+        assertEquals(920, dock.height)
+        assertEquals(1980 to 910, dock.corner(20, 20, 2000, 1000))
+    }
+
+    @Test fun aPushOverTheEdgePutsTheButtonAwayAndAPullBringsItBack() {
+        val right = Dock(true, 500); val left = Dock(false, 500)
+        assertTrue(right.away(40f, 10f, 30)); assertTrue(left.away(-40f, 10f, 30))
+        // Along the edge or into the screen it is only moved.
+        assertFalse(right.away(40f, 90f, 30)); assertFalse(right.away(-40f, 0f, 30)); assertFalse(right.away(20f, 0f, 30))
+        assertTrue(right.back(-40f, 30)); assertFalse(right.back(40f, 30)); assertTrue(left.back(40f, 30))
     }
 
     @Test fun ofAnAppThatSaysNothingAboutItsPiecesEveryLineCounts() {
