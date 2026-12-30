@@ -61,6 +61,13 @@ class HeardTest {
         assertEquals(18 * 80, a.tail)
     }
 
+    @Test fun atAMeetingTheQuietOnesCountToo() {
+        val a = said("Какая завтра погода")
+        a.everyone = true
+        repeat(20) { i -> a.accept(if (i % 6 == 0) open("Какая завтра погода и вот ещё $i") else null, 80, 200); assertFalse(a.stuck) }
+        assertEquals(0, a.tail)
+    }
+
     @Test fun theVoiceAfterAPauseKeepsThePhraseOpenBeforeItsWordsCome() {
         val a = said("Сколько метров")
         assertNull(a.accept("""[{"type":"eou","at":1,"p":0.9},{"type":"commit","words":[${words("Сколько метров")}]},{"type":"partial","open":[],"tail":[]}]""", 80, 50))

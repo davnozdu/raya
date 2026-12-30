@@ -250,7 +250,8 @@ class AssistantService : LifecycleService() {
             onUtterance = { text, language, joined -> main { if (wanted) brain.onUtterance(text, language, joined) } },
             onError = { main { broken(it) } },
             unanswered = brain::unanswered,
-            watched = { TalkPanel.seen && getSystemService(PowerManager::class.java).isInteractive }).also { if (allLanguages) it.translate(true, otherEar) }
+            watched = { TalkPanel.seen && getSystemService(PowerManager::class.java).isInteractive },
+            everyone = { Assistant.state.value.let { it.meeting || it.translating } }).also { if (allLanguages) it.translate(true, otherEar) }
     }
 
     /** Another app may take the microphone for a moment, or the headset goes away: it is opened anew once; when that does not help,

@@ -36,6 +36,8 @@ class Listener(
     private val unanswered: () -> Boolean = { false },
     /** Somebody looks at the words while they are being said. */
     private val watched: () -> Boolean = { false },
+    /** Not only the owner talks, and every voice counts. */
+    private val everyone: () -> Boolean = { false },
 ) {
     @Volatile private var running = true
     @Volatile private var resetAsked = false
@@ -130,6 +132,7 @@ class Listener(
             if (exact != null || other != null) sound.add(chunk, n, assembler.live.isNotEmpty() || other != null && loud.speaking)
             var level = 0L
             for (i in 0 until n) level += abs(chunk[i].toInt())
+            assembler.everyone = languages != RUSSIAN || everyone()
             var utterance = assembler.accept(asr.push(louder.of(chunk, n), n), n * 1000 / NativeAsr.RATE, (level / n).toInt())
             if (utterance == null && assembler.stuck) {
                 Log.i(TAG, "the phrase is whole, not waiting for more")

@@ -25,6 +25,8 @@ class UtteranceAssembler(private val grace: (String) -> Int = { 700 }) {
     /** The words are here, and it is silent, but the engine still waits for more: see [close]. */
     val stuck: Boolean get() = open.isNotEmpty() && over()
 
+    /** Several people talk, and none of them is a stranger. */
+    var everyone by quiet::everyone
     /** How long somebody has been speaking since the last phrase ended, in words or not yet. */
     val voiced: Int get() = quiet.voiced
     /** For how long the owner has surely been silent at the end of what was heard; it stays when the phrase is over. */
@@ -34,7 +36,7 @@ class UtteranceAssembler(private val grace: (String) -> Int = { 700 }) {
 
     private fun over(): Boolean {
         // The engine notices no pause while somebody else goes on talking nearby: then the silence of the owner is enough.
-        if (live.isEmpty() || !paused && quietMs < MOST_MS && (quiet.voiced < VOICE_MS || quiet.ms < ALONE_MS)) return false
+        if (live.isEmpty() || !paused && quietMs < MOST_MS && (everyone || quiet.voiced < VOICE_MS || quiet.ms < ALONE_MS)) return false
         val g = grace(live)
         // A voice that does not stand out from the noise: only the words are left to go by.
         if (quiet.voiced < VOICE_MS) return quietMs >= if (open.isEmpty()) g else MOST_MS
