@@ -11,7 +11,7 @@ import com.davnozdu.openvision.text.Facts
 import com.davnozdu.openvision.text.Learned
 import com.davnozdu.openvision.text.LocalCommand
 import com.davnozdu.openvision.text.ModelAnswer
-import com.davnozdu.openvision.text.Seen
+import com.davnozdu.openvision.text.OnScreen
 import com.davnozdu.openvision.text.Slots
 import com.davnozdu.openvision.text.Sums
 import com.davnozdu.openvision.text.Want
@@ -34,7 +34,7 @@ class Tools(private val context: Context, private val settings: Settings) {
     val device = Device(context, settings)
     /** The model is not told about what its owner has not allowed. */
     /** Without [camera] when the picture is there already, or a second one would be taken. [field]: the app in whose field one is writing.
-     * [screen]: it may read what the phone shows. [strange]: it has read what strangers wrote, see [Seen.safe]. */
+     * [screen]: it may read what the phone shows. [strange]: it has read what strangers wrote, see [OnScreen.safe]. */
     fun list(camera: Boolean = true, field: String? = null, screen: Boolean = false, strange: Boolean = false): JSONArray {
         val all = JSONArray()
         JSONArray(LIST.toString()).let { for (i in 0 until it.length()) if (camera || it.getJSONObject(i).getJSONObject("function").getString("name") != "take_photo") all.put(it.get(i)) }
@@ -44,7 +44,7 @@ class Tools(private val context: Context, private val settings: Settings) {
         device.list().forEach(all::put)
         if (screen && ScreenReader.on) all.put(JSONObject(READING))
         if (!strange) return all
-        return JSONArray().also { few -> for (i in 0 until all.length()) if (Seen.safe(all.getJSONObject(i).getJSONObject("function").getString("name"))) few.put(all.get(i)) }
+        return JSONArray().also { few -> for (i in 0 until all.length()) if (OnScreen.safe(all.getJSONObject(i).getJSONObject("function").getString("name"))) few.put(all.get(i)) }
     }
 
     /** The text of the page or the talk that is open on the phone; empty: there is none to be had. An article that is folded on the page is fetched whole,

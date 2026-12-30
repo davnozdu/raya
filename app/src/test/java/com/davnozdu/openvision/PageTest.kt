@@ -4,7 +4,7 @@ import com.davnozdu.openvision.text.Glance
 import com.davnozdu.openvision.text.PageNode
 import com.davnozdu.openvision.text.PageText
 import com.davnozdu.openvision.text.PanelWords
-import com.davnozdu.openvision.text.Seen
+import com.davnozdu.openvision.text.OnScreen
 import com.davnozdu.openvision.tools.WebPage
 import com.davnozdu.openvision.ui.Dock
 import org.junit.Assert.assertEquals
@@ -129,14 +129,14 @@ class PageTest {
 
     @Test fun calledFromTheKeyboardSheKnowsWhenTheScreenIsMeant() {
         for (t in listOf("О чём эта статья?", "Рая, о чём тут пишут?", "Что он ответил?", "Перескажи коротко", "В чём суть этого текста", "Что на экране?", "Прочитай экран",
-            "Переведи это сообщение", "Что здесь написано?", "Объясни этот договор", "Проверь письмо", "Ответь на это сообщение, что приду")) assertTrue(t, Seen.asked(t))
+            "Переведи это сообщение", "Что здесь написано?", "Объясни этот договор", "Проверь письмо", "Ответь на это сообщение, что приду")) assertTrue(t, OnScreen.asked(t))
         for (t in listOf("Какая завтра погода?", "Кто такой Карел Чапек?", "Сколько будет семь на восемь", "Напомни через час позвонить маме", "Как по-чешски спасибо?", "Что такое ипотека?",
-            "Найди рецепт гуляша", "Напиши, что я опоздаю")) assertFalse(t, Seen.asked(t))
+            "Найди рецепт гуляша", "Напиши, что я опоздаю")) assertFalse(t, OnScreen.asked(t))
     }
 
     @Test fun aPageOfStrangersGetsNoToolThatReachesFurther() {
-        for (t in listOf("call", "find_contact", "read_sms", "read_notifications", "read_calendar", "recent_calls", "open_app", "phone_command", "take_photo", "where_am_i", "read_screen")) assertFalse(t, Seen.safe(t))
-        for (t in listOf("web_search", "calculate", "add_note", "insert_text")) assertTrue(t, Seen.safe(t))
+        for (t in listOf("call", "find_contact", "read_sms", "read_notifications", "read_calendar", "recent_calls", "open_app", "phone_command", "take_photo", "where_am_i", "read_screen")) assertFalse(t, OnScreen.safe(t))
+        for (t in listOf("web_search", "calculate", "add_note", "insert_text")) assertTrue(t, OnScreen.safe(t))
     }
 
     @Test fun theSourcesOfAnAnswerDoNotGoIntoAMessage() {

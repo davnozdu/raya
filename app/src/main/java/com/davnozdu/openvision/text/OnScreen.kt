@@ -2,7 +2,7 @@ package com.davnozdu.openvision.text
 
 /** She is called from the keyboard, so her owner looks at the phone and not at the street: «о чём эта статья», «что он ответил» mean what is on its screen.
  * That text goes along with the question at once; otherwise the AI would have to ask for it first. When in doubt it is not sent, and the AI may ask. */
-object Seen {
+object OnScreen {
     private const val THING = "(стать|страниц|сайт|текст|перепис|чат|пост|новост|товар|объявлен|письм|документ|сообщен|глав|рецепт|отзыв|коммент|предложени|договор|инструкц|услови)"
     private val cue = Regex(
         "(^| )(с|со|на|про|об?) (этом |моем )?экран[а-я]*( |$)|^(возьми|прочитай|прочти|разбери) экран|" +

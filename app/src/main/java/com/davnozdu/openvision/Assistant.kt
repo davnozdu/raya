@@ -20,7 +20,7 @@ import com.davnozdu.openvision.speech.Dictaphone
 import com.davnozdu.openvision.speech.Ear
 import com.davnozdu.openvision.speech.Speaker
 import com.davnozdu.openvision.speech.Pace
-import com.davnozdu.openvision.text.Seen
+import com.davnozdu.openvision.text.OnScreen
 import com.davnozdu.openvision.text.SentenceSplitter
 import com.davnozdu.openvision.text.HomePhrase
 import com.davnozdu.openvision.text.Kept
@@ -1546,7 +1546,7 @@ class Assistant(
         } else if (shown != null) image(question, shown) else LlmClient.message("user", question)
         // What strangers have written on the screen of the phone. Together with it the AI gets no tool that could do harm: a page may hold orders for it.
         val chosen = if (shown == null) selected else ""
-        val screen = if (shown == null && atPhone && chosen.isEmpty() && Seen.asked(question)) tools.screen() else ""
+        val screen = if (shown == null && atPhone && chosen.isEmpty() && OnScreen.asked(question)) tools.screen() else ""
         var strange = chosen.isNotEmpty() || screen.isNotEmpty()
         if (strange) Log.i(TAG, "of the screen: ${chosen.length + screen.length} characters")
         // The field that one is writing in, if there is one: into it she may write.
@@ -1601,7 +1601,7 @@ class Assistant(
             var snap: Photo? = null
             for (call in calls) {
                 val result = try {
-                    if (strange && !Seen.safe(call.name)) "Не выполнено: вместе с чужим текстом с экрана этот инструмент закрыт. Скажи пользователю попросить об этом отдельно."
+                    if (strange && !OnScreen.safe(call.name)) "Не выполнено: вместе с чужим текстом с экрана этот инструмент закрыт. Скажи пользователю попросить об этом отдельно."
                     else if (call.name == "phone_command") "Не выполнено: пользователь имел в виду не это, или телефон этого не может. Ответь сам."
                     else if (call.name != "take_photo") tools.run(call.name, call.arguments) else {
                         val save = call.arguments.optBoolean("save")
