@@ -36,6 +36,7 @@ import com.davnozdu.openvision.text.SecondEar
 import com.davnozdu.openvision.text.WakePhrase
 import com.davnozdu.openvision.tools.Player
 import com.davnozdu.openvision.ui.TalkPanel
+import android.os.PowerManager
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -246,8 +247,10 @@ class AssistantService : LifecycleService() {
                 }
             } },
             onLive = { main { if (wanted) brain.onLive(it) } },
-            onUtterance = { text, language -> main { if (wanted) brain.onUtterance(text, language) } },
-            onError = { main { broken(it) } }).also { if (allLanguages) it.translate(true, otherEar) }
+            onUtterance = { text, language, joined -> main { if (wanted) brain.onUtterance(text, language, joined) } },
+            onError = { main { broken(it) } },
+            unanswered = brain::unanswered,
+            watched = { TalkPanel.seen && getSystemService(PowerManager::class.java).isInteractive }).also { if (allLanguages) it.translate(true, otherEar) }
     }
 
     /** Another app may take the microphone for a moment, or the headset goes away: it is opened anew once; when that does not help,

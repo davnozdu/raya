@@ -19,6 +19,14 @@ object SecondEar {
         return if (known(said) && !known(exact)) first else second
     }
 
+    /** For the screen while somebody speaks: [exact] is what was really said by the time the live engine had [then]; the words of [now] that came
+     * after are still its own. */
+    fun corrected(exact: String, then: String, now: String): String {
+        // The exact text may hold a word more already: the live engine is a little behind.
+        val rest = now.split(' ').filter { it.isNotEmpty() }.drop(maxOf(count(then), count(exact)))
+        return if (rest.isEmpty()) exact else exact.trimEnd('.', '?', '!', '…') + " " + rest.joinToString(" ")
+    }
+
     private fun known(text: String) = VoiceCommand.of(text) != null || LocalCommand.of(text) != null
     private fun count(text: String) = ModelAnswer.plain(text).split(' ').count { it.isNotEmpty() }
 }

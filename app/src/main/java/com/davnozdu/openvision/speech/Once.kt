@@ -31,7 +31,7 @@ class Once(private val context: Context, private val settings: Settings) {
             ear = Listener(models, route.headset, hints,
                 precise = if (exact && settings.precise && PreciseModel.here(context)) ({ Precise(context) { hints.split(' ') + settings.ownWords.all } }) else null,
                 worth = { exact }, choose = { first, second -> if (exact) SecondEar.choose(first, second, WakePhrase(settings.wakePhrases)) else first }, onSound = { _, _ -> }, onReady = onReady,
-                onLive = { last = it; if (enough(it)) answer.complete(it) }, onUtterance = { text, _ -> answer.complete(text) }, onError = { answer.complete(null) })
+                onLive = { last = it; if (enough(it)) answer.complete(it) }, onUtterance = { text, _, _ -> answer.complete(text) }, onError = { answer.complete(null) })
             return withTimeoutOrNull(ms) { answer.await() } ?: last.ifEmpty { null }
         } finally {
             ear?.stop(wait = false)

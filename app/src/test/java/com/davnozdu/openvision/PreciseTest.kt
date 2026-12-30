@@ -1,9 +1,11 @@
 package com.davnozdu.openvision
 
 import com.davnozdu.openvision.speech.Guesses
+import com.davnozdu.openvision.speech.Louder
 import com.davnozdu.openvision.speech.Names
 import com.davnozdu.openvision.speech.NativeAsr
 import com.davnozdu.openvision.speech.PhraseSound
+import com.davnozdu.openvision.speech.Quiet
 import com.davnozdu.openvision.speech.Transducer
 import com.davnozdu.openvision.speech.UtteranceAssembler
 import com.davnozdu.openvision.text.SecondEar
@@ -89,15 +91,68 @@ class PreciseTest {
 
     @Test fun thePauseAfterThePhraseIsNoticed() {
         val a = UtteranceAssembler(700)
+        a.accept(null, 80, 50)
+        repeat(4) { a.accept(null, 80, 1000) }
         a.accept("""[{"type":"partial","open":[{"text":"Почему"}],"tail":[]}]""", 80, 1000)
         assertNull(a.resting)
         a.accept("""[{"type":"eou","at":1,"p":0.4}]""", 80, 50)
         assertNull(a.resting)
-        a.accept(null, 80, 50); a.accept(null, 80, 50)
+        a.accept(null, 80, 50)
         assertEquals("Почему", a.resting)
         a.accept(null, 80, 900)
         assertNull(a.resting)
         a.accept("""[{"type":"commit","words":[{"text":"Почему?"}]},{"type":"partial","open":[],"tail":[]}]""", 80, 50)
+        assertNull(a.resting)
+        a.accept(null, 80, 50)
         assertEquals("Почему?", a.resting)
+    }
+
+    @Test fun aPhraseThatWentOnIsHeardWithItsBeginning() {
+        val sound = PhraseSound(before = 4, most = 40)
+        fun add(from: Int, speaking: Boolean) = sound.add(ShortArray(2) { (from + it).toShort() }, 2, speaking)
+        fun upTo(n: Int) = ShortArray(n) { (it + 1).toShort() }
+        assertFalse(sound.joins)
+        add(1, true); add(3, true); sound.next()
+        assertTrue(sound.joins)
+        add(5, true)
+        assertArrayEquals(upTo(6), sound.joined())
+        sound.next(both = true)
+        add(7, true)
+        assertArrayEquals(upTo(8), sound.joined())
+        // In silence only the last moments are kept: the pause between the halves gets shorter.
+        add(9, false)
+        assertArrayEquals(upTo(10), sound.joined())
+        add(11, false)
+        assertArrayEquals(upTo(6) + shortArrayOf(9, 10, 11, 12), sound.joined())
+        sound.part()
+        assertFalse(sound.joins)
+    }
+
+    @Test fun wordsOnTheScreenAreCorrectedWhileSomebodySpeaks() {
+        assertEquals("Ты правильно проверяешь.", SecondEar.corrected("Ты правильно проверяешь.", "Ты правильно поменяешь", "Ты правильно поменяешь"))
+        assertEquals("Ты правильно проверяешь и видишь", SecondEar.corrected("Ты правильно проверяешь.", "Ты правильно поменяешь", "Ты правильно поменяешь и видишь"))
+        // The exact one is a word ahead.
+        assertEquals("Сколько метров длина этого", SecondEar.corrected("Сколько метров длина этого?", "Сколько метров добавили", "Сколько метров длина этого").trimEnd('?'))
+    }
+
+    @Test fun aVoiceIsToldFromTheNoiseHoweverQuietItIs() {
+        for ((voice, noise) in listOf(4000 to 200, 30 to 3)) {
+            val quiet = Quiet()
+            repeat(5) { quiet.accept(noise, 80) }
+            assertEquals(0, quiet.voiced); assertEquals(400, quiet.ms)
+            repeat(3) { quiet.accept(voice, 80) }
+            assertEquals(240, quiet.voiced); assertEquals(0, quiet.ms)
+            repeat(2) { quiet.accept(noise, 80) }
+            assertEquals(160, quiet.ms)
+            quiet.next(); assertEquals(0, quiet.voiced)
+        }
+    }
+
+    @Test fun quietSpeechIsMadeLouderAndLoudSpeechIsNot() {
+        assertArrayEquals(shortArrayOf(800, -800), Louder().of(shortArrayOf(100, -100), 2))
+        assertArrayEquals(shortArrayOf(20000, -20000), Louder().of(shortArrayOf(20000, -20000), 2))
+        val louder = Louder()
+        louder.of(shortArrayOf(100, -100), 2)
+        assertArrayEquals(shortArrayOf(20000, 20000), louder.of(shortArrayOf(20000, 20000), 2))
     }
 }

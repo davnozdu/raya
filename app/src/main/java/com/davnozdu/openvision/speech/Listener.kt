@@ -9,6 +9,8 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import com.davnozdu.openvision.text.LocalCommand
+import com.davnozdu.openvision.text.Scrap
+import com.davnozdu.openvision.text.SecondEar
 import kotlin.concurrent.thread
 import kotlin.math.abs
 
@@ -27,8 +29,13 @@ class Listener(
     private val onSound: (pcm: ShortArray, n: Int) -> Unit,
     private val onReady: () -> Unit,
     private val onLive: (String) -> Unit,
-    private val onUtterance: (text: String, language: String) -> Unit,
+    /** [joined]: the phrase before it was only its beginning and is a part of [text]. */
+    private val onUtterance: (text: String, language: String, joined: Boolean) -> Unit,
     private val onError: (String) -> Unit,
+    /** The last phrase has not been answered yet: who speaks now adds to it. */
+    private val unanswered: () -> Boolean = { false },
+    /** Somebody looks at the words while they are being said. */
+    private val watched: () -> Boolean = { false },
 ) {
     @Volatile private var running = true
     @Volatile private var resetAsked = false
@@ -88,7 +95,22 @@ class Listener(
         val assembler = UtteranceAssembler(LocalCommand::graceMs)
         val sound = PhraseSound()
         val loud = Loud()
-        fun twice(text: String) = exact != null && ear == null && languages == RUSSIAN && !sound.tooLong && worth(text)
+        val louder = Louder()
+        /** The phrase before this one, while it may turn out to go on, and how long ago it was taken for whole. */
+        var before = ""
+        var sinceBefore = 0
+        var joined = false
+        // «Стоп» right after a question is not the rest of it.
+        fun rest(text: String) = joined && text.isNotEmpty() && !SecondEar.needless(text)
+        fun whole(text: String) = if (rest(text)) Scrap.join(before, text) else text
+        fun pcm() = if (joined && sound.joins) sound.joined() else sound.all()
+        var glancedAt = 0
+        fun twice(text: String) = exact != null && ear == null && languages == RUSSIAN && !sound.tooLong && !(joined && !sound.joins) && worth(text)
+        /** What was corrected last, not to do it with every piece of sound. */
+        var seen: Pair<String, String>? = null
+        var seenFor = ""
+        var corrected = ""
+        var said = ""
         var shown = ""
         var sinceReset = 0
         var wordAt = 0L
@@ -101,13 +123,14 @@ class Listener(
                 resetAsked = false; sinceReset = 0
                 anew(asr); assembler.reset(); assembler.language = "ru"
                 sound.clear(); loud.next(); exact?.forget()
+                before = ""; joined = false; glancedAt = 0
             }
             sinceReset += n
             val other = ear
             if (exact != null || other != null) sound.add(chunk, n, assembler.live.isNotEmpty() || other != null && loud.speaking)
             var level = 0L
             for (i in 0 until n) level += abs(chunk[i].toInt())
-            var utterance = assembler.accept(asr.push(chunk, n), n * 1000 / NativeAsr.RATE, (level / n).toInt())
+            var utterance = assembler.accept(asr.push(louder.of(chunk, n), n), n * 1000 / NativeAsr.RATE, (level / n).toInt())
             if (utterance == null && assembler.stuck) {
                 Log.i(TAG, "the phrase is whole, not waiting for more")
                 utterance = assembler.close(asr.finish())
@@ -129,17 +152,40 @@ class Listener(
                 if (seen != shown) { shown = seen; onLive(seen) }
                 continue
             }
-            if (utterance == null) assembler.resting?.let { if (twice(it)) exact!!.ahead(it, sound::all) }
-            val live = assembler.live
+            // A pause was taken for the end, but the owner goes on, and there is no answer yet: both halves are one question.
+            if (before.isNotEmpty() && !joined) {
+                sinceBefore += n
+                if (sinceBefore > GO_ON) { before = ""; sound.part() }
+                else if ((assembler.voiced >= VOICE_MS || utterance != null) && (exact == null || sound.joins) && unanswered()) { joined = true; exact?.forget(); Log.i(TAG, "the phrase goes on") }
+            }
+            val heard = whole(assembler.live)
+            var live = heard
             if (utterance != null) {
                 Pace.heard(if (wordAt != 0L) wordAt else SystemClock.elapsedRealtime())
                 wordAt = 0L
-                if (twice(utterance)) utterance = choose(utterance, exact!!.finish(utterance, sound::all))
-                sound.next(); exact?.forget()
+                Log.i(TAG, "a phrase of ${sound.ms} ms, joined: $joined, ${assembler.loudness}")
+                val both = rest(utterance)
+                if (!both) joined = false
+                utterance = whole(utterance)
+                if (twice(utterance)) utterance = choose(utterance, exact!!.finish(utterance, ::pcm))
+                sound.next(both); exact?.forget()
+                before = utterance; sinceBefore = 0; joined = false; glancedAt = 0
                 if (resetAsked) continue
-                onUtterance(utterance, assembler.language)
+                onUtterance(utterance, assembler.language, both)
+            } else if (exact != null && heard.isNotEmpty() && twice(heard)) {
+                if (assembler.resting != null) exact.ahead(heard, ::pcm) else {
+                    exact.goesOn()
+                    // The live engine mishears every tenth word, and more from afar: who looks sees them put right while still speaking.
+                    if (sound.ms - glancedAt >= GLANCE_MS && sound.ms <= GLANCED_MS && watched()) { glancedAt = sound.ms; exact.glance(heard, ::pcm) }
+                }
+                val now = exact.seen
+                if (now != null) {
+                    if (now !== seen || heard != seenFor) { seen = now; seenFor = heard; corrected = choose(heard, SecondEar.corrected(now.second, now.first, heard)) }
+                    live = corrected
+                }
             }
-            if (live != shown) { if (live.isNotEmpty()) wordAt = SystemClock.elapsedRealtime(); shown = live; onLive(live) }
+            if (heard != said) { if (heard.isNotEmpty()) wordAt = SystemClock.elapsedRealtime(); said = heard }
+            if (live != shown) { shown = live; onLive(live) }
         }
     }
 
@@ -148,5 +194,11 @@ class Listener(
         const val RUSSIAN = "ru"
         const val ALL = "ru,en,uk"
         const val MAX_SESSION = NativeAsr.RATE * 60 * 5
+        /** So long after its end a phrase may still go on. */
+        const val GO_ON = NativeAsr.RATE * 5 / 2
+        const val VOICE_MS = 240
+        const val GLANCE_MS = 1300
+        /** A longer phrase would cost too much to be heard again and again. */
+        const val GLANCED_MS = 12_000
     }
 }

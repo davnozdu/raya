@@ -153,7 +153,9 @@ class Speaker(scope: CoroutineScope, models: SpeechModels) {
         enqueue(Phrase(generation.get(), null, ShortArray(maxOf(0, pcm.size - 1) * times) { i -> val a = pcm[i / times]; (a + (pcm[i / times + 1] - a) * (i % times) / times).toShort() }))
     }
 
-    private fun enqueue(phrase: Phrase) { waiting.update { it + 1 }; texts.trySend(phrase) }
+    /** Counts everything she was asked to say or to sound. */
+    @Volatile var asked = 0; private set
+    private fun enqueue(phrase: Phrase) { asked++; waiting.update { it + 1 }; texts.trySend(phrase) }
 
     fun stop() { generation.incrementAndGet() }
 

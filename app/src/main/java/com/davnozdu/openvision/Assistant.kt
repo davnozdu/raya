@@ -154,7 +154,7 @@ class Assistant(
     /** «Верно?» has sounded, and its answer is waited for: two seconds and no longer. */
     private var asking = false
     /** A command was carried out: there is nothing to talk about, and the microphone closes at once. */
-    private var fulfilled = false
+    @Volatile private var fulfilled = false
     /** She has invited to go on: «новый разговор», «включи камеру». */
     private var awaited = false
     /** An order for the home that is waiting for «да». */
@@ -252,7 +252,20 @@ class Assistant(
         else if (state.value.stage == Stage.LISTENING && text.isNotEmpty() && (!asking || Verdict.of(text) != null)) keepListening()
     }
 
-    fun onUtterance(heard: String, language: String) {
+    /** She has neither said nor done anything about the last phrase yet. Asked by the listener on its own thread. */
+    fun unanswered() = settings.bargeIn && !fulfilled && !acted && state.value.stage == Stage.THINKING && speaker.asked == soundsBefore && !state.value.translating && meeting == null
+    @Volatile private var acted = false
+    @Volatile private var soundsBefore = 0
+
+    /** What was taken for a whole question was only its beginning: the whole one comes in its place. */
+    private fun takeBack() {
+        state.update { s -> if (s.lines.lastOrNull()?.let { it.fromUser && it.media.isEmpty() } == true) s.copy(lines = s.lines.dropLast(1)) else s }
+        if (history.size >= 2 && history.last().optString("content") == CUT_SHORT) repeat(2) { history.removeAt(history.lastIndex) }
+    }
+
+    /** [joined]: the phrase before it was its beginning, and she has not answered that yet. */
+    fun onUtterance(heard: String, language: String, joined: Boolean = false) {
+        if (joined && !busy()) takeBack()
         val text = if (state.value.translating || meeting != null) heard else Misheard.mend(heard)
         val called = wake.strip(text)
         if (dictaphone != null && !busy()) {
@@ -797,6 +810,8 @@ class Assistant(
     }
 
     private fun handle(said: String) {
+        acted = false
+        soundsBefore = speaker.asked
         doubt = null
         keeping = null
         Keyword.dictating = false
@@ -1599,6 +1614,8 @@ class Assistant(
             if (query != null && !strange && settings.googles && google(question, "Искать: $query" + if (facts.isEmpty()) "" else "\n\n$facts", onText)) return
             if (reply.content.isNotBlank()) onText("\n")
             var snap: Photo? = null
+            // From now on something may have been done: who goes on speaking adds a new wish, and does not say the old one anew.
+            acted = true
             for (call in calls) {
                 val result = try {
                     if (strange && !OnScreen.safe(call.name)) "Не выполнено: вместе с чужим текстом с экрана этот инструмент закрыт. Скажи пользователю попросить об этом отдельно."
@@ -1635,7 +1652,7 @@ class Assistant(
         deepBefore = deep
         } catch (e: CancellationException) {
             // Cut short, but not forgotten: the next question may be about it.
-            if (talk == startedAt) { history += LlmClient.message("user", question); history += LlmClient.message("assistant", "[Ответ прерван пользователем]") }
+            if (talk == startedAt) { history += LlmClient.message("user", question); history += LlmClient.message("assistant", CUT_SHORT) }
             throw e
         }
     }
@@ -1835,6 +1852,8 @@ ${if (tools.phone.on) "Просят позвонить: сразу найди н
 
     companion object {
         private const val TAG = "Assistant"
+        /** Instead of an answer that was cancelled. */
+        private const val CUT_SHORT = "[Ответ прерван пользователем]"
         /** Only while a field is open; %s: whose it is. */
         private const val FIELD = "\nСейчас пользователь пишет в поле приложения «%s». Просит написать, ответить кому-то, сформулировать или перевести сообщение: сразу вызови insert_text с готовым текстом и не читай его вслух. Просто вопрос к тебе: ответь как обычно."
         private const val AT_PHONE = "\nСейчас пользователь смотрит в телефон, а не через очки, и позвал тебя с клавиатуры, не выходя из программы. «Это», «здесь», «он написал» значит то, что открыто на экране: если текста с экрана ещё нет, вызывай read_screen, а не take_photo. Нет read_screen: скажи, что доступ включают в настройках «Раи», раздел «Вопрос об экране». Ответ он и слышит, и видит в окошке."
