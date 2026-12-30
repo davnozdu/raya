@@ -22,10 +22,19 @@ object Pace {
     }
 
     private var calledAt = 0L
+    private var touchedAt = 0L
     private val opened = mutableSetOf<String>()
 
+    /** A finger came down on her button at [at]: from there on it is waited. */
+    @Synchronized fun touched(at: Long) { if (at != 0L && at != touchedAt) { touchedAt = at; calledAt = at; opened.clear() } }
+
     /** She was called while the microphone was shut: how long until it hears, and until the tone says so. */
-    @Synchronized fun called() { calledAt = SystemClock.elapsedRealtime(); opened.clear() }
+    @Synchronized fun called() {
+        val now = SystemClock.elapsedRealtime()
+        // By that finger, which has just been lifted.
+        if (calledAt != touchedAt || now - touchedAt > OPENING_MS) { calledAt = now; opened.clear() }
+        opening("called")
+    }
 
     @Synchronized fun opening(name: String) {
         val ms = SystemClock.elapsedRealtime() - calledAt

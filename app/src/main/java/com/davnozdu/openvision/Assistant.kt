@@ -372,6 +372,17 @@ class Assistant(
         selected = about.trim().take(SELECTED)
     }
 
+    /** The microphone was opened for a finger that is only just being lifted. */
+    private var soon: Job? = null
+
+    /** A finger is on her button: by the time it is lifted the microphone hears. Should it have slipped, the microphone closes again. */
+    fun ready() {
+        if (busy() || dictaphone != null || state.value.stage != Stage.WAITING || state.value.microphone.isNotEmpty()) return
+        microphone(true)
+        soon?.cancel()
+        soon = scope.launch { delay(READY_MS); if (state.value.stage == Stage.WAITING && !busy()) listenOrWait() }
+    }
+
     /** Called by «Hey Meta»: whatever she is doing, she listens now. */
     fun call() {
         if (dictaphone != null) { dictate(false); return }
@@ -390,7 +401,12 @@ class Assistant(
         if (state.value.translating) translating(false)
         if (settings.ownModel) scope.launch { CommandModel.warm(context) }
         if (settings.ready) scope.launch { try { settings.client().warm() } catch (e: IOException) { Log.i("Assistant", "not warmed: ${e.message}") } catch (_: org.json.JSONException) { } }
-        if (state.value.microphone.isNotEmpty()) { speaker.chime(); keepListening(); return }
+        val touched = soon?.isActive == true
+        soon?.cancel()
+        if (state.value.microphone.isNotEmpty()) {
+            if (touched) { unheard = true; peak = 0; Pace.called() }
+            speaker.chime(); keepListening(); return
+        }
         // The tone comes once the microphone really hears, see [onMicrophone]; it closes again if it never does.
         asked = true
         Pace.called()
@@ -1860,6 +1876,8 @@ ${if (tools.phone.on) "Просят позвонить: сразу найди н
         /** As much as the window for a question takes from the keyboard. */
         private const val SELECTED = 24_000
         private const val PENDING_MS = 30_000L
+        /** Longer than any tap: whoever has not called her by then has slipped. */
+        private const val READY_MS = 1_500L
         private const val AIM_AGAIN_MS = 3_000L
         private const val QUIET_MS = 25_000L
         private const val CLICK_MS = 4_500L

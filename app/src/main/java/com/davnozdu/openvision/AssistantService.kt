@@ -68,6 +68,8 @@ class AssistantService : LifecycleService() {
     private var visiting = false
     /** Called by the button of the keyboard before she was on: what was selected there. */
     private var keys: String? = null
+    /** The finger was on that button before she was on. */
+    private var soon = false
     /** A picture that was shown before she was on. */
     private var shownFirst: Pair<Photo, String>? = null
     private var wanted = false
@@ -106,7 +108,8 @@ class AssistantService : LifecycleService() {
                 val brain = assistant
                 if (brain != null) brain.show(Photo.of(this, uri), about) else { shownFirst = Photo.of(this, uri) to about; if (!starting) { starting = true; begin() } }
             }
-            KEYBOARD -> keyboard(intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty())
+            READY -> { Pace.touched(intent.getLongExtra(TOUCHED, 0)); ready() }
+            KEYBOARD -> { Pace.touched(intent.getLongExtra(TOUCHED, 0)); keyboard(intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()) }
             // Called while it is there already: a call is a tap.
             else -> if (starting) { if (intent?.getBooleanExtra(LISTEN, false) == true) assistant?.call() ?: run { listenAtOnce = true } } else {
                 starting = true
@@ -132,6 +135,16 @@ class AssistantService : LifecycleService() {
             brain != null -> { panel?.typing = true; brain.typing(selected) }
             starting -> keys = selected
             else -> { starting = true; keys = selected; visiting = !Settings(this).stay; begin() }
+        }
+    }
+
+    /** The finger is still on that button: the microphone opens already, and closes again when nothing comes of it. */
+    private fun ready() {
+        val brain = assistant
+        when {
+            Callee.onThePhone(this) -> if (!starting) { foreground(); stopSelf() }
+            brain != null -> brain.ready()
+            else -> { soon = true; if (!starting) { starting = true; visiting = !Settings(this).stay; begin() } }
         }
     }
 
@@ -210,7 +223,7 @@ class AssistantService : LifecycleService() {
             if (settings.alwaysListen && !visiting) microphone(true)
             val first = shownFirst
             val selected = keys
-            if (first != null) { shownFirst = null; brain.show(first.first, first.second) } else if (selected != null) { keys = null; brain.typing(selected) } else if (listenAtOnce) brain.call()
+            if (first != null) { shownFirst = null; brain.show(first.first, first.second) } else if (selected != null) { keys = null; brain.typing(selected) } else if (listenAtOnce) brain.call() else if (soon) brain.ready()
         }
     }
 
@@ -227,7 +240,7 @@ class AssistantService : LifecycleService() {
         val audio = AudioRoute(this, ::hungUp).also { route = it }
         val headset = audio.open(settings.glassesMic, settings.headphones)
         speaker?.headset = audio.headset
-        if (audio.headset != null) speaker?.prepare()
+        speaker?.prepare()
         val wake = WakePhrase(settings.wakePhrases)
         lifecycleScope.launch { Words.meet(this@AssistantService, settings) }
         fun main(action: suspend () -> Unit) { lifecycleScope.launch { action() } }
@@ -347,6 +360,9 @@ class AssistantService : LifecycleService() {
         private const val TEXT = "text"
         /** Known to the keyboard «Dictator». */
         private const val KEYBOARD = "com.davnozdu.openvision.KEYBOARD"
+        private const val READY = "com.davnozdu.openvision.READY"
+        /** When the finger came down, by the clock of the phone. */
+        private const val TOUCHED = "com.davnozdu.openvision.TOUCHED"
         private const val LISTEN = "listen"
         private const val VISIT = "visit"
         private const val VISIT_MS = 60_000L

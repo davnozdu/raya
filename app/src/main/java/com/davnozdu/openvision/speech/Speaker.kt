@@ -138,7 +138,7 @@ class Speaker(scope: CoroutineScope, models: SpeechModels) {
     /** Short rising tones: «слушаю». */
     fun chime() = enqueue(Phrase(generation.get(), null, CHIME))
 
-    /** The path to the headset is made while its microphone opens, so that the tone need not wait for it. */
+    /** The path of the sound is made while the microphone opens, so that the tone need not wait for it. */
     fun prepare() = enqueue(Phrase(generation.get(), null, READY))
 
     /** One short low tone: «сделано». */
@@ -155,7 +155,7 @@ class Speaker(scope: CoroutineScope, models: SpeechModels) {
 
     /** Counts everything she was asked to say or to sound. */
     @Volatile var asked = 0; private set
-    private fun enqueue(phrase: Phrase) { asked++; waiting.update { it + 1 }; texts.trySend(phrase) }
+    private fun enqueue(phrase: Phrase) { if (phrase.pcm !== READY) asked++; waiting.update { it + 1 }; texts.trySend(phrase) }
 
     fun stop() { generation.incrementAndGet() }
 
