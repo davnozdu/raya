@@ -42,7 +42,7 @@ class ScreenReader : AccessibilityService() {
                     val began = SystemClock.elapsedRealtime()
                     val look = Look(began + PATIENCE_MS)
                     text = look.at(root).take(MOST)
-                    link = address(root)
+                    link = address(root, look.links)
                     Log.i(TAG, "${text.length} characters of ${look.count} pieces in ${SystemClock.elapsedRealtime() - began} ms, web ${look.web}, address ${link != null}")
                 } else Log.i(TAG, "nothing to read, own window ${root != null}")
             } catch (e: RuntimeException) { Log.w(TAG, "not read to the end", e) }
@@ -72,6 +72,8 @@ class ScreenReader : AccessibilityService() {
     private class Look(private val until: Long) {
         var count = 0; private set
         var web = false; private set
+        /** Into the page itself, among others: they tell where it is. */
+        val links = ArrayList<String>()
         private var size = 0
 
         fun at(root: AccessibilityNodeInfo): String {
@@ -92,6 +94,7 @@ class ScreenReader : AccessibilityService() {
             val all = whole || outer || kind.endsWith("ScrollView")
             val text = if (all || node.isVisibleToUser) node.text?.toString()?.trim().orEmpty().takeUnless { it.contains("dictator://clipboard/") }.orEmpty() else ""
             size += text.length
+            if (web) node.extras.getCharSequence("AccessibilityNodeInfo.targetUrl")?.toString()?.let { if ('#' in it && links.size < 1_000) links += it }
             val children = (0 until node.childCount).mapNotNull { i -> node.getChild(i)?.let { piece(it, depth + 1, all) } }
             val role = if (outer) WEB else node.extras.getCharSequence("AccessibilityNodeInfo.chromeRole")?.toString().orEmpty()
             // The page as a whole carries its title, and what has pieces inside is told by them.
@@ -100,9 +103,10 @@ class ScreenReader : AccessibilityService() {
         }
     }
 
-    /** Where the page is on the internet, if the browser shows it. */
-    private fun address(root: AccessibilityNodeInfo): String? = BARS.firstNotNullOfOrNull { id ->
-        root.findAccessibilityNodeInfosByViewId("${root.packageName}:id/$id").firstOrNull()?.text?.let { WebPage.address(it.toString()) }
+    /** Where the page is on the internet. Edge shows only the site, and the rest is in the links of the page. */
+    private fun address(root: AccessibilityNodeInfo, links: List<String>): String? {
+        val shown = BARS.firstNotNullOfOrNull { id -> root.findAccessibilityNodeInfosByViewId("${root.packageName}:id/$id").firstOrNull()?.text?.toString() }.orEmpty()
+        return WebPage.address(shown) ?: WebPage.own(links, shown)
     }
 
     companion object {

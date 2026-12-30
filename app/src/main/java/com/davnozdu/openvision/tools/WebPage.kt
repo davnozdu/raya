@@ -38,6 +38,23 @@ object WebPage {
         return whole.takeIf { good(it) && '.' in URI(it).host && (URI(it).path.orEmpty().length > 1 || URI(it).query != null) }
     }
 
+    /** Where a page is by the links in it, for a browser that shows only the site: a link to a place in the page itself, «#notes», has the whole address before that.
+     * [shown]: the site, if it is known. Of several pages that are pointed into none is the one, unless most links say so. */
+    fun own(links: List<String>, shown: String): String? {
+        val site = shown.trim().removePrefix("https://").removePrefix("http://").substringBefore('/').removePrefix("www.")
+        val pages = links.filter { '#' in it }.mapNotNull { address(it.substringBefore('#')) }.filter { site.isEmpty() || URI(it).host.removePrefix("www.") == site }
+            .groupingBy { it }.eachCount().entries.sortedByDescending { it.value }
+        return pages.firstOrNull()?.takeIf { pages.size == 1 || it.value > pages[1].value }?.key
+    }
+
+    /** [article] is what [seen] on the screen is the beginning of, and not some other page. */
+    fun same(seen: String, article: String): Boolean {
+        fun bare(text: String) = text.lowercase().filter(Char::isLetterOrDigit)
+        val lines = seen.lines().map(::bare).filter { it.length >= 30 }
+        val whole = bare(article)
+        return lines.isEmpty() || lines.any { it.take(60) in whole }
+    }
+
     private fun good(link: String) = try { URI(link).let { (it.scheme == "http" || it.scheme == "https") && !it.host.isNullOrEmpty() && it.userInfo == null } } catch (_: java.net.URISyntaxException) { false }
 
     suspend fun article(link: String): String = withContext(Dispatchers.IO) {

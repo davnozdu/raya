@@ -58,6 +58,23 @@ class PageTest {
         assertEquals(emptyList<String>(), Glance.of(" \n ").start)
     }
 
+    @Test fun theLinksOfAPageTellWhereItIs() {
+        val inside = listOf("https://ru.example.org/wiki/most#cite_1", "https://ru.example.org/wiki/most#cite_2", "https://ru.example.org/wiki/praha#dejiny", "https://ru.example.org/wiki/praha")
+        assertEquals("https://ru.example.org/wiki/most", WebPage.own(inside, "ru.example.org"))
+        assertEquals("https://www.example.org/a", WebPage.own(listOf("https://www.example.org/a#top"), "example.org"))
+        // A list of news points once into each of them, and another site is not this page.
+        assertNull(WebPage.own(listOf("https://example.org/a#comments", "https://example.org/b#comments"), "example.org"))
+        assertNull(WebPage.own(listOf("https://other.org/a#top"), "example.org"))
+        assertNull(WebPage.own(emptyList(), "example.org"))
+    }
+
+    @Test fun anArticleTakesThePlaceOfWhatIsSeenOnlyWhenItIsTheSame() {
+        val seen = "Окна\n" + long[0]
+        assertTrue(WebPage.same(seen, long.joinToString("\n")))
+        assertFalse(WebPage.same(seen, "Совсем другая страница о погоде и о дорогах, в которой нет ничего из того, что видно."))
+        assertTrue(WebPage.same("Окна", "Что угодно"))
+    }
+
     @Test fun theButtonStaysAtTheEdgeWhereItWasPut() {
         val dock = Dock(right = true, height = 420)
         assertEquals(1000 - 60 to 840 - 30, dock.corner(60, 60, 1000, 2000))

@@ -29,7 +29,7 @@ import kotlin.math.hypot
 class AskButton(private val service: AccessibilityService, private val settings: Settings, private val pressed: () -> Unit) {
     private val windows = service.getSystemService(WindowManager::class.java)
     private val lock = service.getSystemService(KeyguardManager::class.java)
-    private val dock = Dock(settings.askRight, settings.askHeight)
+    private val dock = Dock(settings.buttonRight, settings.buttonHeight)
     private val place = LayoutParams(1, 1, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, FLAGS, PixelFormat.TRANSLUCENT).apply {
         gravity = Gravity.TOP or Gravity.LEFT
         layoutInDisplayCutoutMode = LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -147,7 +147,7 @@ class AskButton(private val service: AccessibilityService, private val settings:
                     else {
                         val all = windows.maximumWindowMetrics.bounds
                         dock.drop(place.x + width / 2, place.y + height / 2, all.width(), all.height())
-                        settings.askRight = dock.right; settings.askHeight = dock.height
+                        settings.buttonRight = dock.right; settings.buttonHeight = dock.height
                     }
                     lay(); later()
                 }
