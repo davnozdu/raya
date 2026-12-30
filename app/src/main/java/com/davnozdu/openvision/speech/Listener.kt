@@ -103,7 +103,7 @@ class Listener(
         // «Стоп» right after a question is not the rest of it.
         fun rest(text: String) = joined && text.isNotEmpty() && !SecondEar.needless(text)
         fun whole(text: String) = if (rest(text)) Scrap.join(before, text) else text
-        fun pcm() = if (joined && sound.joins) sound.joined() else sound.all()
+        fun pcm() = if (joined && sound.joins) sound.joined(assembler.tail) else sound.all(assembler.tail)
         var glancedAt = 0
         fun twice(text: String) = exact != null && ear == null && languages == RUSSIAN && !sound.tooLong && !(joined && !sound.joins) && worth(text)
         /** What was corrected last, not to do it with every piece of sound. */

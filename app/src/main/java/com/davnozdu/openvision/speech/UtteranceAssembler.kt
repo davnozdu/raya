@@ -6,7 +6,7 @@ import org.json.JSONObject
 /** Joins tinyasr's events into whole utterances. The engine closes a sentence at every end of turn; people pause inside a question too, and what
  * they say after the pause becomes words only a second later. So it is silence that ends an utterance, not the lack of new words:
  * the less sure the engine is that the sentence is over, the longer the silence must be. Measured on 92 spoken commands with a pause in the
- * middle: at 0.5 s 1 of them is cut in two instead of 9, at 0.8 s 4 instead of 21, and the usual wait is 1.0 s instead of 1.3.
+ * middle: at 0.5 s 2 of them are cut in two instead of 9, at 0.8 s 6 instead of 21, and the usual wait is 1.0 s instead of 1.3.
  * [grace]: how long to wait after these words; 300 and less for plain commands, more than 700 for those that promise more. */
 class UtteranceAssembler(private val grace: (String) -> Int = { 700 }) {
     constructor(graceMs: Int) : this({ graceMs })
@@ -27,11 +27,14 @@ class UtteranceAssembler(private val grace: (String) -> Int = { 700 }) {
 
     /** How long somebody has been speaking since the last phrase ended, in words or not yet. */
     val voiced: Int get() = quiet.voiced
+    /** For how long the owner has surely been silent at the end of what was heard; it stays when the phrase is over. */
+    var tail = 0; private set
     /** For the log: how loud it is here. */
     val loudness: String get() = quiet.toString()
 
     private fun over(): Boolean {
-        if (live.isEmpty() || !paused && quietMs < MOST_MS) return false
+        // The engine notices no pause while somebody else goes on talking nearby: then the silence of the owner is enough.
+        if (live.isEmpty() || !paused && quietMs < MOST_MS && (quiet.voiced < VOICE_MS || quiet.ms < ALONE_MS)) return false
         val g = grace(live)
         // A voice that does not stand out from the noise: only the words are left to go by.
         if (quiet.voiced < VOICE_MS) return quietMs >= if (open.isEmpty()) g else MOST_MS
@@ -57,6 +60,7 @@ class UtteranceAssembler(private val grace: (String) -> Int = { 700 }) {
     fun accept(events: String?, audioMs: Int, level: Int = 0): String? {
         quietMs += audioMs
         quiet.accept(level, audioMs)
+        tail = if (quiet.voiced >= VOICE_MS && quiet.clear) quiet.ms else 0
         if (events != null) take(JSONArray(events))
         if (open.isNotEmpty() || !over()) return null
         return done.toString().also { reset() }
@@ -117,6 +121,7 @@ class UtteranceAssembler(private val grace: (String) -> Int = { 700 }) {
         /** The last words may still be corrected. */
         const val SETTLED_MS = 240
         const val LATE_MS = 400
+        const val ALONE_MS = 1200
         /** Nothing new for so long: whatever the microphone hears, it is not the owner's question. */
         const val MOST_MS = 3000
     }

@@ -15,8 +15,11 @@ class Quiet {
         // It falls to the quietest at once and climbs slowly, so that a long phrase does not become the silence.
         floor = if (floor < 0 || level < floor) level.toFloat() else floor + (level - floor) * minOf(1f, audioMs / CLIMB_MS)
         top = maxOf(level.toFloat(), top * (1 - minOf(1f, audioMs / FADE_MS)))
-        if (level > maxOf(floor * 2.5f, top * 0.1f, LEAST)) { ms = 0; voiced += audioMs } else ms += audioMs
+        if (level > maxOf(floor * ABOVE, top * NEAR, LEAST)) { ms = 0; voiced += audioMs } else ms += audioMs
     }
+
+    /** There is no steady noise in which the end of the last word may be lost. */
+    val clear: Boolean get() = floor * ABOVE <= top * NEAR
 
     /** The next phrase begins. */
     fun next() { voiced = 0 }
@@ -27,5 +30,8 @@ class Quiet {
         const val CLIMB_MS = 30_000f
         const val FADE_MS = 5_000f
         const val LEAST = 10f
+        const val ABOVE = 2.5f
+        /** Beside the voice of the owner a television or people nearby are no voice. With them 15 dB quieter 15 questions of 24 found no end before, now 4. */
+        const val NEAR = 0.3f
     }
 }

@@ -47,9 +47,18 @@ class HeardTest {
             assertFalse(a.stuck)
             a.accept(null, 80, level)
             a.accept(open("Сделай фото и скажи"), 80, level)
-            repeat(30) { a.accept(null, 80, level / 20) }
+            repeat(14) { a.accept(null, 80, level / 20) }
             assertFalse(a.stuck)
         }
+    }
+
+    @Test fun peopleTalkingNearbyDoNotKeepTheQuestionOpen() {
+        val a = said("Какая завтра погода")
+        // Much quieter than the owner, and their words are heard all the time.
+        repeat(9) { i -> a.accept(if (i % 3 == 0) open("Какая завтра погода и вот ещё $i") else null, 80, 200); assertFalse(a.stuck) }
+        repeat(4) { a.accept(null, 80, 200) }
+        assertTrue(a.stuck)
+        assertEquals(18 * 80, a.tail)
     }
 
     @Test fun theVoiceAfterAPauseKeepsThePhraseOpenBeforeItsWordsCome() {

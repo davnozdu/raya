@@ -137,14 +137,18 @@ class PhraseSound(private val before: Int = NativeAsr.RATE * 2, private val most
         from += size - keep; size = keep; tooLong = false
     }
 
-    fun all(): ShortArray = pcm.copyOf(size)
+    /** Without the last [tail] ms, in which others may have talked; a little of them stays, or the last sound would be cut off. */
+    fun all(tail: Int = 0): ShortArray = pcm.copyOf(end(tail))
+    private fun end(tail: Int) = maxOf(0, size - maxOf(0, tail - AFTER_MS) * (NativeAsr.RATE / 1000))
     val ms get() = size / (NativeAsr.RATE / 1000)
 
     /** This phrase together with the one before it, of which it is the rest. */
-    fun joined(): ShortArray = last + pcm.copyOfRange((lastEnd - from).coerceIn(0L, size.toLong()).toInt(), size)
+    fun joined(tail: Int = 0): ShortArray = end(tail).let { last + pcm.copyOfRange((lastEnd - from).coerceIn(0L, it.toLong()).toInt(), it) }
     /** Both can be heard at once. */
     val joins get() = last.isNotEmpty() && last.size + size <= most
     /** The phrase before is over for good. */
     fun part() { last = ShortArray(0) }
     fun clear() { size = 0; tooLong = false; part() }
+
+    private companion object { const val AFTER_MS = 500 }
 }

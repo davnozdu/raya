@@ -126,6 +126,12 @@ class PreciseTest {
         assertArrayEquals(upTo(6) + shortArrayOf(9, 10, 11, 12), sound.joined())
         sound.part()
         assertFalse(sound.joins)
+        // What others said after the owner had fallen silent is left out, half a second stays.
+        val long = PhraseSound()
+        repeat(20) { long.add(ShortArray(1600), 1600, true) }
+        assertEquals(32000, long.all(400).size)
+        assertEquals(32000 - 8000, long.all(1000).size)
+        assertEquals(0, long.all(9000).size)
     }
 
     @Test fun wordsOnTheScreenAreCorrectedWhileSomebodySpeaks() {
