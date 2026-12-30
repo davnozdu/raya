@@ -58,10 +58,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import com.davnozdu.openvision.Backup
 import com.davnozdu.openvision.sight.TextReader
+import com.davnozdu.openvision.AskTile
 import com.davnozdu.openvision.Assistant
 import com.davnozdu.openvision.BuildConfig
 import com.davnozdu.openvision.AssistantService
@@ -71,6 +73,8 @@ import com.davnozdu.openvision.Headphones
 import com.davnozdu.openvision.History
 import com.davnozdu.openvision.Lessons
 import com.davnozdu.openvision.Opds
+import com.davnozdu.openvision.R
+import com.davnozdu.openvision.ScreenReader
 import com.davnozdu.openvision.Settings
 import com.davnozdu.openvision.SignInService
 import com.davnozdu.openvision.SmartHome
@@ -100,7 +104,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import org.json.JSONException
 
-enum class Page(val title: String) { ROOT("Настройки"), AI("Искусственный интеллект"), GLASSES("Очки"), LIVE("Прямой эфир"), HOME("Умный дом"), CATALOGS("Каталоги книг"), TALK("Разговор"), HEARING("Распознавание речи"), TRANSLATOR("Переводчик"), SOUND("Музыка и передачи"), GESTURES("Вызов касанием"), VOICE("Голос помощника"), SEARCH("Поиск в интернете"), PHONE("Доступ к телефону"), COMMANDS("Быстрые команды"), HISTORY("История разговоров"), ABOUT_ME("О вас"), BACKUP("Резервная копия") }
+enum class Page(val title: String) { ROOT("Настройки"), AI("Искусственный интеллект"), GLASSES("Очки"), LIVE("Прямой эфир"), HOME("Умный дом"), CATALOGS("Каталоги книг"), TALK("Разговор"), HEARING("Распознавание речи"), TRANSLATOR("Переводчик"), SOUND("Музыка и передачи"), GESTURES("Вызов касанием"), SCREEN("Вопрос об экране"), VOICE("Голос помощника"), SEARCH("Поиск в интернете"), PHONE("Доступ к телефону"), COMMANDS("Быстрые команды"), HISTORY("История разговоров"), ABOUT_ME("О вас"), BACKUP("Резервная копия") }
 
 @Composable
 fun SettingsScreen(page: Page, open: (Page) -> Unit, glasses: GlassesStatus, actions: Actions) {
@@ -124,6 +128,7 @@ fun SettingsScreen(page: Page, open: (Page) -> Unit, glasses: GlassesStatus, act
                 Page.TRANSLATOR -> Interpreting()
                 Page.SOUND -> Sound(settings)
                 Page.GESTURES -> Gestures(settings)
+                Page.SCREEN -> AboutScreen()
                 Page.VOICE -> Voice(settings)
                 Page.PHONE -> PhoneAccess(settings)
                 Page.COMMANDS -> QuickCommands(settings)
@@ -140,7 +145,7 @@ fun SettingsScreen(page: Page, open: (Page) -> Unit, glasses: GlassesStatus, act
                     Field("О вас и ваших пожеланиях", settings.about, lines = 6) { settings.about = it }
                 }
             }
-            if (page != Page.ROOT && page != Page.SOUND && page != Page.GESTURES && page != Page.COMMANDS && page != Page.LIVE && page != Page.HOME && page != Page.CATALOGS && page != Page.BACKUP && page != Page.TRANSLATOR) Note("Изменения подействуют при следующем включении помощника.")
+            if (page != Page.ROOT && page != Page.SOUND && page != Page.GESTURES && page != Page.SCREEN && page != Page.COMMANDS && page != Page.LIVE && page != Page.HOME && page != Page.CATALOGS && page != Page.BACKUP && page != Page.TRANSLATOR) Note("Изменения подействуют при следующем включении помощника.")
         }
     }
 }
@@ -196,6 +201,7 @@ private fun Root(settings: Settings, glasses: GlassesStatus, open: (Page) -> Uni
     Note("«Книги голосом»: «почитай книгу …», «продолжи книгу» и «давай обсудим книгу»: любая книга из KOReader с плагином «Аудиокнига» от 0.7.1.1.")
     Title("Управление и звук")
     Card { Item(Icons.Glasses, "Вызов касанием", if (settings.headphones.isEmpty()) "Очки" else "Очки и наушники") { open(Page.GESTURES) } }
+    Card { Item(Icons.Note, "Вопрос об экране", if (ScreenReader.on) "Включён" else "Выключен") { open(Page.SCREEN) } }
     Card { Item(Icons.Home, "Умный дом", if (!settings.homeReady) "Не подключён" else if (settings.homeReadAt > 0) "Подключён" else "Не проверен") { open(Page.HOME) } }
     Card { Item(Icons.Speaker, "Музыка и передачи", SoundService.mode(settings).title) { open(Page.SOUND) } }
     Title("О приложении")
@@ -633,6 +639,30 @@ private fun PhoneAccess(settings: Settings) {
     }
     Note("«Рая» звонит сразу, если вы назвали контакт точно. Если подходят несколько номеров, она переспросит.")
     Note("То, что «Рая» нашла по вашему вопросу, уходит в ИИ, который отвечает: иначе он не сможет об этом рассказать. Коды и пароли из сообщений приложение старается скрыть.")
+}
+
+/** The ways to ask about what the phone shows, and how to be rid of the button that Android keeps on the screen for it. */
+@Composable
+private fun AboutScreen() {
+    val context = LocalContext.current
+    var on by remember { mutableStateOf(ScreenReader.on) }
+    LaunchedEffect(Unit) { while (true) { delay(1000); on = ScreenReader.on } }
+    fun allow() = context.startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    Note("«Рая» возьмёт текст открытой страницы, статьи или переписки, а вы спросите о нём, переведёте или попросите суть. Экран она читает, только когда вы её зовёте.")
+    if (!on) {
+        OutlinedButton({ allow() }, Modifier.fillMaxWidth()) { Text("Разрешить в Android") }
+        Note("Найдите в специальных возможностях «Спросить Раю» и включите.")
+    }
+    Title("Как позвать")
+    if (android.os.Build.VERSION.SDK_INT >= 33) OutlinedButton({
+        context.getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(ComponentName(context, AskTile::class.java), "Спросить Раю",
+            android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_glasses), context.mainExecutor) {}
+    }, Modifier.fillMaxWidth()) { Text("Добавить кнопку в шторку") }
+    Note("Проведите сверху вниз и нажмите «Спросить Раю». На самом экране ничего не висит.")
+    Note("Голосом: «Прочитай экран», «Возьми статью с экрана», «Что на экране телефона?».")
+    Title("Убрать кнопку с экрана")
+    Note("Сначала добавьте кнопку в шторку. Потом откройте специальные возможности Android → «Спросить Раю» → ярлык (Shortcut): оставьте быстрые настройки (Quick Settings) и снимите галочку с кнопки на экране. Вместо шторки там можно выбрать обе клавиши громкости. Если не оставить ни одного способа, Android выключит вопрос об экране или вернёт кнопку.")
+    if (on) OutlinedButton({ allow() }, Modifier.fillMaxWidth()) { Text("Открыть специальные возможности") }
 }
 
 /** Reading text on the phone: its models come from the net when it is first switched on. */

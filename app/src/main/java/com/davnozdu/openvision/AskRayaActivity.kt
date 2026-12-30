@@ -14,6 +14,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -30,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.ViewModelProvider
+import com.davnozdu.openvision.text.Glance
 import com.davnozdu.openvision.tools.WebPage
 import com.davnozdu.openvision.translate.Lang
 import com.davnozdu.openvision.ui.AppTheme
@@ -148,15 +151,15 @@ class AskRayaActivity : ComponentActivity() {
     @Composable
     private fun Source(m: AskModel) {
         if (m.opening) Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { Text("Открываю статью целиком…", color = Palette.Muted); LinearProgressIndicator(Modifier.fillMaxWidth()) }
+        var whole by rememberSaveable { mutableStateOf(false) }
+        var editing by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(m.source.isEmpty()) { if (m.source.isEmpty()) { whole = false; editing = false } }
         if (m.source.isEmpty()) { if (!m.opening) OutlinedButton(onClick = ::paste, enabled = !m.busy) { Text("Вставить текст из буфера") }; return }
+        val glance = remember(m.source) { Glance.of(m.source) }
         // A field with a whole article in it would halt the window at every letter.
-        if (m.source.length > LONG) Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, Palette.Card) {
-            Column(Modifier.padding(16.dp), Arrangement.spacedBy(6.dp)) {
-                Text("Текст целиком, знаков: ${"%,d".format(java.util.Locale.ROOT, m.source.length).replace(',', ' ')}", color = Palette.Muted)
-                Text(m.source.take(400), color = Palette.Heading, maxLines = 5, overflow = TextOverflow.Ellipsis)
-                Text("…" + m.source.takeLast(160).substringAfter(' '), color = Palette.Muted, maxLines = 3)
-            }
-        } else OutlinedTextField(m.source, { m.source = it }, Modifier.fillMaxWidth(), enabled = !m.busy, label = { Text("Текст") }, minLines = 2, maxLines = 6)
+        val field = editing && m.source.length <= LONG
+        if (field) OutlinedTextField(m.source, { m.source = it }, Modifier.fillMaxWidth(), enabled = !m.busy, label = { Text("Текст") }, minLines = 2, maxLines = 10)
+        else Shown(glance, whole, m.source.length)
         if (m.source.length > AskModel.MOST) Text("Текст слишком длинный: Рая возьмёт до 120 000 знаков.", color = Palette.Warn)
         Keys {
             val can = m.fits && m.source.isNotBlank() && m.ears.isEmpty()
@@ -164,9 +167,23 @@ class AskRayaActivity : ComponentActivity() {
             FilledTonalButton(onClick = { m.gist() }, enabled = can) { Text("В чём суть?") }
             FilledTonalButton(onClick = { m.reply() }, enabled = can) { Text("Написать ответ") }
         }
-        Row {
+        Keys {
+            if (!field && (glance.more || whole)) TextButton(onClick = { whole = !whole }) { Text(if (whole) "Свернуть" else "Показать весь текст") }
             TextButton(onClick = { if (m.speaking) m.hush() else m.read(m.source) }, enabled = !m.busy) { Text(if (m.speaking) "Замолчать" else "Прочитать текст") }
+            if (m.source.length <= LONG) TextButton(onClick = { editing = !editing }, enabled = !m.busy) { Text(if (field) "Готово" else "Изменить") }
             TextButton(onClick = { m.source = "" }, enabled = !m.busy) { Text("Убрать текст") }
+        }
+    }
+
+    /** The text as something to read: its title, then paragraph by paragraph from where it begins. [whole]: all of it, in a window of its own that scrolls. */
+    @Composable
+    private fun Shown(glance: Glance, whole: Boolean, size: Int) = Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, Palette.Card) {
+        Column(Modifier.padding(16.dp), Arrangement.spacedBy(10.dp)) {
+            if (glance.title.isNotEmpty()) Text(glance.title, color = Palette.Heading, style = MaterialTheme.typography.titleMedium, maxLines = if (whole) 8 else 3, overflow = TextOverflow.Ellipsis)
+            if (whole) LazyColumn(Modifier.fillMaxWidth().heightIn(max = 440.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(glance.rest) { Text(it, color = Palette.Heading, style = MaterialTheme.typography.bodyMedium) }
+            } else for (part in glance.start) Text(part.take(Glance.SHOWN * 3), color = Palette.Heading, style = MaterialTheme.typography.bodyMedium, maxLines = 5, overflow = TextOverflow.Ellipsis)
+            if (size > 1_000) Text("Рая возьмёт текст целиком, знаков: ${"%,d".format(java.util.Locale.ROOT, size).replace(',', ' ')}", color = Palette.Muted, style = MaterialTheme.typography.bodySmall)
         }
     }
 

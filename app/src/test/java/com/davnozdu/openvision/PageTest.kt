@@ -1,5 +1,6 @@
 package com.davnozdu.openvision
 
+import com.davnozdu.openvision.text.Glance
 import com.davnozdu.openvision.text.PageNode
 import com.davnozdu.openvision.text.PageText
 import com.davnozdu.openvision.tools.WebPage
@@ -25,6 +26,35 @@ class PageTest {
     @Test fun aLinkInTheMiddleDoesNotTearTheSentence() {
         val page = of("web", of("paragraph", say("staticText", "Музей"), say("link", "Кампа"), say("staticText", ", как всегда, открыт до"), say("strong", "шести"), say("staticText", ".")))
         assertEquals("Музей Кампа, как всегда, открыт до шести.", PageText.of(page))
+    }
+
+    @Test fun aPieceInTheMiddleOfASentenceDoesNotTearIt() {
+        val page = of("web", of("paragraph", say("strong", "Ка́рлов мост"), say("staticText", "(от"), say("link", "чеш."), of("genericContainer", say("staticText", "Karlův most")), say("staticText", ") — средневековый мост в Праге")),
+            of("listItem", say("listMarker", "•"), of("genericContainer", of("genericContainer", say("staticText", "Страна: США")))))
+        assertEquals("Ка́рлов мост (от чеш. Karlův most) — средневековый мост в Праге\n• Страна: США", PageText.of(page))
+        // A box beside the words has lines of its own.
+        val box = of("web", of("genericContainer", say("staticText", "Погода"), of("genericContainer", of("paragraph", say("staticText", "Дождь")), of("paragraph", say("staticText", "Ветер")))))
+        assertEquals("Погода\nДождь\nВетер", PageText.of(box))
+    }
+
+    @Test fun theTitleStandsFirstAndPicturesAreNotRead() {
+        val page = of("web", of("article", say("staticText", "19:34, 18 декабря 2026"), say("image", "Белый щенок на лужайке."), say("heading", "Окна"), *story(long), say("heading", "Ещё")))
+        assertEquals((listOf("Окна", "19:34, 18 декабря 2026") + long + "Ещё").joinToString("\n"), PageText.of(page))
+    }
+
+    @Test fun aGlanceShowsTheTitleAndWhereTheTextBegins() {
+        val seen = Glance.of((listOf("Окна", "19:34, 18 декабря 2026", "Время чтения", "3 мин") + long).joinToString("\n"))
+        assertEquals("Окна", seen.title)
+        assertEquals(long.take(4), seen.start)
+        assertEquals("19:34, 18 декабря 2026", seen.rest.first())
+        assertTrue(seen.more)
+        // Of a talk nothing is left out, and it has no title.
+        val talk = Glance.of("Иван\nПривет\n\nБуду в пять")
+        assertEquals("", talk.title)
+        assertEquals(listOf("Иван", "Привет", "Буду в пять"), talk.start)
+        assertFalse(talk.more)
+        assertTrue(Glance.of("а".repeat(5_000)).more)
+        assertEquals(emptyList<String>(), Glance.of(" \n ").start)
     }
 
     @Test fun ofAnAppThatSaysNothingAboutItsPiecesEveryLineCounts() {

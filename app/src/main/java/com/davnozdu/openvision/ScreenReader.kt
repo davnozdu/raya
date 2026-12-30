@@ -12,36 +12,50 @@ import android.view.accessibility.AccessibilityNodeInfo
 import com.davnozdu.openvision.text.PageNode
 import com.davnozdu.openvision.text.PageText
 import com.davnozdu.openvision.tools.WebPage
+import java.lang.ref.WeakReference
 import kotlin.concurrent.thread
 
-/** No event history. Takes one snapshot of the text only when the owner presses the accessibility button: of a page or anything else that scrolls the whole,
- * not only what is seen of it. */
+/** No event history. Takes one snapshot of the text only when the owner asks for it: of a page or anything else that scrolls the whole, not only what is seen of it.
+ * It is asked for by the tile of the quick settings, aloud, or by a shortcut of Android: both volume keys or a button that is always on the screen. */
 class ScreenReader : AccessibilityService() {
     @Volatile private var busy = false
     private val button = object : AccessibilityButtonController.AccessibilityButtonCallback() {
-        override fun onClicked(controller: AccessibilityButtonController) {
-            if (busy || getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
-            busy = true
-            val root = rootInActiveWindow
-            // Every piece is asked of the other app, and a long page has thousands.
-            thread(name = "page") {
-                var text = ""; var link: String? = null
-                try {
-                    if (root != null && root.packageName != packageName && root.packageName != "com.android.systemui") {
-                        val began = SystemClock.elapsedRealtime()
-                        val look = Look(began + PATIENCE_MS)
-                        text = look.at(root).take(MOST)
-                        link = address(root)
-                        Log.i(TAG, "${text.length} characters of ${look.count} pieces in ${SystemClock.elapsedRealtime() - began} ms, web ${look.web}, address ${link != null}")
-                    }
-                } catch (e: RuntimeException) { Log.w(TAG, "not read to the end", e) }
-                mainExecutor.execute {
-                    busy = false
-                    startActivity(Intent(this@ScreenReader, AskRayaActivity::class.java).setAction(Intent.ACTION_SEND)
-                        .setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(AskRayaActivity.LINK, link)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-                }
+        override fun onClicked(controller: AccessibilityButtonController) { if (!locked) ask() }
+    }
+    private val locked get() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    private fun ask() {
+        if (busy) return
+        busy = true
+        // Every piece is asked of the other app, and a long page has thousands.
+        thread(name = "page") {
+            var text = ""; var link: String? = null
+            try {
+                val root = front()
+                if (root != null && root.packageName != packageName) {
+                    val began = SystemClock.elapsedRealtime()
+                    val look = Look(began + PATIENCE_MS)
+                    text = look.at(root).take(MOST)
+                    link = address(root)
+                    Log.i(TAG, "${text.length} characters of ${look.count} pieces in ${SystemClock.elapsedRealtime() - began} ms, web ${look.web}, address ${link != null}")
+                } else Log.i(TAG, "nothing to read, own window ${root != null}")
+            } catch (e: RuntimeException) { Log.w(TAG, "not read to the end", e) }
+            mainExecutor.execute {
+                busy = false
+                startActivity(Intent(this, AskRayaActivity::class.java).setAction(Intent.ACTION_SEND)
+                    .setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(AskRayaActivity.LINK, link)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
             }
+        }
+    }
+
+    /** The app in front. The quick settings take a moment to go up from before it. */
+    private fun front(): AccessibilityNodeInfo? {
+        val until = SystemClock.elapsedRealtime() + SHADE_MS
+        while (true) {
+            rootInActiveWindow?.takeIf { it.packageName != "com.android.systemui" }?.let { return it }
+            if (SystemClock.elapsedRealtime() > until) return null
+            SystemClock.sleep(60)
         }
     }
 
@@ -81,20 +95,37 @@ class ScreenReader : AccessibilityService() {
         root.findAccessibilityNodeInfosByViewId("${root.packageName}:id/$id").firstOrNull()?.text?.let { WebPage.address(it.toString()) }
     }
 
-    private companion object {
-        const val TAG = "ScreenReader"
-        const val WEB = "web"
-        const val MOST = 120_000
-        const val PIECES = 15_000
-        const val PATIENCE_MS = 3_000L
+    companion object {
+        /** The service as long as Android keeps it. */
+        @Volatile private var serving: WeakReference<ScreenReader>? = null
+        /** Android lets her see the text of other apps. */
+        val on get() = serving?.get() != null
+
+        /** Not by a shortcut of Android. Returns what keeps her from it, in words for the owner; empty: she is at it. */
+        fun call(): String {
+            val service = serving?.get() ?: return "Android ещё не разрешил мне видеть экран. Откройте мои настройки, там есть «Вопрос об экране»."
+            if (service.locked) return "Сначала разблокируйте телефон."
+            service.performGlobalAction(GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE)
+            service.ask()
+            return ""
+        }
+
+        private const val TAG = "ScreenReader"
+        private const val WEB = "web"
+        private const val MOST = 120_000
+        private const val PIECES = 15_000
+        private const val PATIENCE_MS = 3_000L
+        private const val SHADE_MS = 2_000L
         /** Chrome, Edge and their kin; Firefox; the browser of Samsung. */
-        val BARS = listOf("url_bar", "mozac_browser_toolbar_url_view", "location_bar_edit_text")
+        private val BARS = listOf("url_bar", "mozac_browser_toolbar_url_view", "location_bar_edit_text")
     }
 
     override fun onServiceConnected() {
+        serving = WeakReference(this)
         accessibilityButtonController.registerAccessibilityButtonCallback(button)
     }
     override fun onDestroy() {
+        if (serving?.get() === this) serving = null
         accessibilityButtonController.unregisterAccessibilityButtonCallback(button)
         super.onDestroy()
     }

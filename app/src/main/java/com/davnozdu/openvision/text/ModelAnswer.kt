@@ -24,6 +24,7 @@ data class Understood(val voice: VoiceCommand? = null, val local: LocalCommand? 
         VoiceCommand.QUIETER -> "тише"
         VoiceCommand.DICTATE -> "записать звук"
         VoiceCommand.DICTATE_STOP -> "закончить запись звука"
+        VoiceCommand.SCREEN -> "взять текст с экрана"
         VoiceCommand.ON_AIR -> "начать прямой эфир"
         VoiceCommand.OFF_AIR -> "закончить прямой эфир"
         null -> when (local) {

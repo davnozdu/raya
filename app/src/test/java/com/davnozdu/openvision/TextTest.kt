@@ -352,6 +352,12 @@ class TextTest {
         for (t in listOf("Не включай музыку", "Какая погода?", "Дай пять")) assertNull(t, Verdict.of(t))
     }
 
+    @Test fun theTextOfTheScreenIsTakenOnlyWhenTheScreenIsNamed() {
+        for (t in listOf("Прочитай экран", "Рая, возьми текст с экрана", "Открой статью с экрана", "Что на экране телефона?", "Спроси про экран")) assertEquals(t, VoiceCommand.SCREEN, VoiceCommand.of(t))
+        // These are for the camera, a book or the brightness.
+        for (t in listOf("Прочитай текст", "Что на экране?", "Посмотри на экран", "Прочитай страницу", "Сделай экран ярче", "Открой статью")) assertNull(t, VoiceCommand.of(t))
+    }
+
     /** Phrases that are not among the examples: a command may be missed, but never mistaken. */
     @Test fun matcherWouldRatherSayNothing() {
         val matcher = Matcher(java.io.File("src/main/assets/commands.txt").readText())

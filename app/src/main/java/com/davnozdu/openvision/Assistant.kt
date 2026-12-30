@@ -933,6 +933,8 @@ class Assistant(
             VoiceCommand.RECORD_STOP -> { record(false); return }
             VoiceCommand.DICTATE -> { dictate(true); return }
             VoiceCommand.DICTATE_STOP -> { dictate(false); return }
+            // The window has a microphone of its own for the question.
+            VoiceCommand.SCREEN -> { ScreenReader.call().let { if (it.isEmpty()) hush() else speak(it) }; return }
             VoiceCommand.ON_AIR -> { onAir(true); return }
             VoiceCommand.OFF_AIR -> { onAir(false); return }
             null -> Unit
