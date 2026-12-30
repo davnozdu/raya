@@ -653,7 +653,7 @@ private fun AboutScreen(settings: Settings) {
         Note("Найдите в специальных возможностях «Спросить Раю» и включите.")
     }
     Card { Toggle("Кнопка на экране", settings.askButton) { settings.askButton = it; ScreenReader.arrange() } }
-    Note("Кнопку можно перетащить куда удобно. Толкните её к краю или не трогайте несколько секунд, и останется тонкая полоска. Коснитесь полоски или потяните за неё, и кнопка вернётся. В играх, в видео на весь экран и на заблокированном экране её нет совсем.")
+    Note("Кнопку можно перетащить куда удобно. Толкните её к краю или не трогайте несколько секунд, и останется тонкая полоска. Коснитесь полоски или потяните за неё, и кнопка вернётся. После разблокировки телефона она несколько секунд видна целиком. В играх, в видео на весь экран и на заблокированном экране её нет совсем.")
     if (android.os.Build.VERSION.SDK_INT >= 33) OutlinedButton({
         context.getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(ComponentName(context, AskTile::class.java), "Спросить Раю",
             android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_glasses), context.mainExecutor) {}

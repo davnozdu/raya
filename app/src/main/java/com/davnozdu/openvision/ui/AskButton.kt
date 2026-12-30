@@ -11,6 +11,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.os.PowerManager
 import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
@@ -29,6 +30,7 @@ import kotlin.math.hypot
 class AskButton(private val service: AccessibilityService, private val settings: Settings, private val pressed: () -> Unit) {
     private val windows = service.getSystemService(WindowManager::class.java)
     private val lock = service.getSystemService(KeyguardManager::class.java)
+    private val power = service.getSystemService(PowerManager::class.java)
     private val dock = Dock(settings.buttonRight, settings.buttonHeight)
     private val place = LayoutParams(1, 1, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, FLAGS, PixelFormat.TRANSLUCENT).apply {
         gravity = Gravity.TOP or Gravity.LEFT
@@ -44,10 +46,14 @@ class AskButton(private val service: AccessibilityService, private val settings:
     private val face = Face(service)
     private val fold = Runnable { folded = true; lay() }
     private val again = Runnable { check() }
+    private val late = Runnable { check() }
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            asleep = intent.action == Intent.ACTION_SCREEN_OFF || intent.action != Intent.ACTION_USER_PRESENT && lock.isKeyguardLocked
-            lay()
+            if (intent.action == Intent.ACTION_SCREEN_OFF) { asleep = true; lay(); return }
+            // Whole for a moment, or nobody would know where its strip is.
+            if (intent.action == Intent.ACTION_USER_PRESENT) { folded = false; lay(); later() }
+            // Nobody promises in which order these two come, or that the lock is gone by then: the phone itself is asked, and again a little later.
+            look()
         }
     }
 
@@ -64,7 +70,7 @@ class AskButton(private val service: AccessibilityService, private val settings:
     fun hide() {
         if (!shown) return
         shown = false
-        face.removeCallbacks(fold); face.removeCallbacks(again)
+        face.removeCallbacks(fold); face.removeCallbacks(again); face.removeCallbacks(late)
         service.unregisterReceiver(screen)
         try { windows.removeViewImmediate(face) } catch (e: RuntimeException) { Log.w(TAG, "gone already", e) }
     }
@@ -75,13 +81,17 @@ class AskButton(private val service: AccessibilityService, private val settings:
         // A bar on its way out or in is told of a moment too early.
         face.removeCallbacks(again)
         face.postDelayed(again, 600)
+        face.removeCallbacks(late)
+        if (asleep) face.postDelayed(late, 2500)
     }
 
     private fun check() {
         val now = windows.maximumWindowMetrics.windowInsets.isVisible(WindowInsets.Type.statusBars())
-        if (now == bars) return
+        val away = !power.isInteractive || lock.isKeyguardLocked
+        if (now == bars && away == asleep) return
         bars = now
-        Log.i(TAG, "whole screen taken: ${!now}")
+        asleep = away
+        Log.i(TAG, "whole screen taken: ${!now}, locked: $away")
         lay()
     }
 
@@ -125,9 +135,13 @@ class AskButton(private val service: AccessibilityService, private val settings:
             val x = width / 2f; val y = height / 2f
             paint.style = Paint.Style.FILL
             if (folded) {
-                val left = if (dock.right) width - dp(7).toFloat() else dp(2).toFloat()
-                paint.color = 0xA629D978.toInt()
-                canvas.drawRoundRect(left, y - dp(24), left + dp(5), y + dp(24), dp(3).toFloat(), dp(3).toFloat(), paint)
+                val left = if (dock.right) width - dp(10).toFloat() else dp(2).toFloat()
+                val round = dp(4).toFloat()
+                paint.color = 0xFF29D978.toInt()
+                canvas.drawRoundRect(left, y - dp(26), left + dp(8), y + dp(26), round, round, paint)
+                // To be seen on a light page too.
+                paint.style = Paint.Style.STROKE; paint.strokeWidth = dp(1).toFloat(); paint.color = 0xB3101612.toInt()
+                canvas.drawRoundRect(left, y - dp(26), left + dp(8), y + dp(26), round, round, paint)
                 return
             }
             paint.color = 0xF2101612.toInt()
