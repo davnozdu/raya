@@ -3,6 +3,8 @@ package com.davnozdu.openvision
 import com.davnozdu.openvision.text.Glance
 import com.davnozdu.openvision.text.PageNode
 import com.davnozdu.openvision.text.PageText
+import com.davnozdu.openvision.text.PanelWords
+import com.davnozdu.openvision.text.Seen
 import com.davnozdu.openvision.tools.WebPage
 import com.davnozdu.openvision.ui.Dock
 import org.junit.Assert.assertEquals
@@ -123,5 +125,24 @@ class PageTest {
         assertEquals("https://example.org/okna", WebPage.address("https://example.org/okna"))
         assertNull(WebPage.address("example.org"))
         assertNull(WebPage.address("Поиск или адрес"))
+    }
+
+    @Test fun calledFromTheKeyboardSheKnowsWhenTheScreenIsMeant() {
+        for (t in listOf("О чём эта статья?", "Рая, о чём тут пишут?", "Что он ответил?", "Перескажи коротко", "В чём суть этого текста", "Что на экране?", "Прочитай экран",
+            "Переведи это сообщение", "Что здесь написано?", "Объясни этот договор", "Проверь письмо", "Ответь на это сообщение, что приду")) assertTrue(t, Seen.asked(t))
+        for (t in listOf("Какая завтра погода?", "Кто такой Карел Чапек?", "Сколько будет семь на восемь", "Напомни через час позвонить маме", "Как по-чешски спасибо?", "Что такое ипотека?",
+            "Найди рецепт гуляша", "Напиши, что я опоздаю")) assertFalse(t, Seen.asked(t))
+    }
+
+    @Test fun aPageOfStrangersGetsNoToolThatReachesFurther() {
+        for (t in listOf("call", "find_contact", "read_sms", "read_notifications", "read_calendar", "recent_calls", "open_app", "phone_command", "take_photo", "where_am_i", "read_screen")) assertFalse(t, Seen.safe(t))
+        for (t in listOf("web_search", "calculate", "add_note", "insert_text")) assertTrue(t, Seen.safe(t))
+    }
+
+    @Test fun theSourcesOfAnAnswerDoNotGoIntoAMessage() {
+        assertEquals("Завтра дождь.", PanelWords.useful("Завтра дождь.\n(chmi.cz)\nВ Google: (погода Прага)"))
+        assertEquals("Завтра дождь.", PanelWords.useful("Завтра дождь.\nВ Google: (погода Прага)"))
+        assertEquals("Приду (наверное)", PanelWords.useful("Приду (наверное)"))
+        assertEquals("Адрес:\nЯна Палаха 3", PanelWords.useful("Адрес:\nЯна Палаха 3"))
     }
 }

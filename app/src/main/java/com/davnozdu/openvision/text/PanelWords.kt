@@ -28,5 +28,11 @@ class PanelWords {
     }
 
     private fun plain(text: String) = link.replace(text, "$1").trim()
-    private companion object { val link = Regex("\\[([^\\]]+)]\\(https?://[^)\\s]+\\)") }
+    companion object {
+        private val link = Regex("\\[([^\\]]+)]\\(https?://[^)\\s]+\\)")
+        /** Where it was found, see GoogleSearch.cited. */
+        private val sources = Regex("(\n\\([^\n]*\\))?(\nВ Google: [^\n]*)?\\s*$")
+        /** An answer as it goes into a message: without its sources. */
+        fun useful(answer: String) = answer.replaceFirst(sources, "").trim()
+    }
 }

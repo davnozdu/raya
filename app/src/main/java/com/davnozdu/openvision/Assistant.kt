@@ -20,6 +20,7 @@ import com.davnozdu.openvision.speech.Dictaphone
 import com.davnozdu.openvision.speech.Ear
 import com.davnozdu.openvision.speech.Speaker
 import com.davnozdu.openvision.speech.Pace
+import com.davnozdu.openvision.text.Seen
 import com.davnozdu.openvision.text.SentenceSplitter
 import com.davnozdu.openvision.text.HomePhrase
 import com.davnozdu.openvision.text.Kept
@@ -142,6 +143,10 @@ class Assistant(
     /** What another screen has found out about [picture]. */
     private var known = ""
     private var asked = false
+    /** Called from the keyboard: her owner looks at the phone, and «это» is what is on its screen. */
+    private var atPhone = false
+    /** What was selected there. It goes along with every question of this talk. */
+    private var selected = ""
     private class TooLong : IOException()
     /** What the small model has understood and the owner has not confirmed yet. */
     private class Doubt(val phrase: String, val command: String, val done: Understood)
@@ -200,7 +205,8 @@ class Assistant(
 
     /** The phone's camera opens at the first word, and «сделай фото» is taken as soon as it is heard: the end of the phrase is not waited for. */
     private fun ahead(live: String) {
-        if (phoneCamera.filming) return
+        // Whoever types looks at the screen, and the camera sees the table.
+        if (phoneCamera.filming || atPhone) return
         val word = Keyword.of(live)?.word
         val said = LocalCommand.of(Keyword.of(live)?.rest ?: live) as? LocalCommand.Photo
         if (word != Keyword.PHONE && said?.phone != true &&
@@ -345,9 +351,19 @@ class Assistant(
         finish()
     }
 
+    /** The button of the keyboard. Its owner stays in the app: she hears and answers beside it. [about]: what is selected there. Pressed again it ends the talk. */
+    fun typing(about: String) {
+        if (dictaphone != null || busy() || state.value.stage == Stage.LISTENING && !state.value.translating && !state.value.meeting) { tap(); return }
+        call()
+        atPhone = true
+        selected = about.trim().take(SELECTED)
+    }
+
     /** Called by «Hey Meta»: whatever she is doing, she listens now. */
     fun call() {
         if (dictaphone != null) { dictate(false); return }
+        atPhone = false
+        selected = ""
         tail.clear()
         Keyword.dictating = false
         begun = ""
@@ -912,7 +928,9 @@ class Assistant(
         }
     }
 
-    private fun perform(text: String, understood: Understood) {
+    private fun perform(text: String, meant: Understood) {
+        // From the keyboard the screen is read and asked about without a window in front of it.
+        val understood = if (meant.voice == VoiceCommand.SCREEN && atPhone && ScreenReader.on) Understood() else meant
         Pace.step(if (understood.known) "understood on the phone" else "for the AI")
         // After these two she waits for a question.
         awaited = understood.voice == VoiceCommand.CAMERA_ON || understood.voice == VoiceCommand.NEW_CHAT
@@ -945,7 +963,7 @@ class Assistant(
         run {
             if (local != null && inTime { fulfil(local, text) }) { fulfilled = keeping == null && !tools.phone.asking && local !is LocalCommand.Sum; Log.i(TAG, "done on the phone: ${local::class.simpleName}"); return@run }
             doubt = null
-            if (later(text)) {
+            if (!atPhone && later(text)) {
                 val byPhone = !LocalCommand.last(text) && lens(LocalCommand.lens(text).second) === phoneCamera
                 if (!byPhone) say(if (LocalCommand.last(text)) "Снимок ещё идёт с очков. Посмотрю и отвечу." else "Снимаю. Посмотрю и отвечу.")
                 answerLater(text)
@@ -1526,17 +1544,26 @@ class Assistant(
             val words = (if (note.isEmpty()) question else "$question\n\n[$note]") + read
             if (seen.jpeg == null) LlmClient.message("user", words) else LlmClient.image(words, seen.jpeg)
         } else if (shown != null) image(question, shown) else LlmClient.message("user", question)
+        // What strangers have written on the screen of the phone. Together with it the AI gets no tool that could do harm: a page may hold orders for it.
+        val chosen = if (shown == null) selected else ""
+        val screen = if (shown == null && atPhone && chosen.isEmpty() && Seen.asked(question)) tools.screen() else ""
+        var strange = chosen.isNotEmpty() || screen.isNotEmpty()
+        if (strange) Log.i(TAG, "of the screen: ${chosen.length + screen.length} characters")
         // The field that one is writing in, if there is one: into it she may write.
-        val field = Keyboard.field(context)
-        val writes = field != null && Written.wanted(question)
+        val open = Keyboard.field(context)
+        val writes = open != null && Written.wanted(question)
         // Sent along with the question, but not kept in the talk: tomorrow it is out of date.
         val facts = if (shown != null) "" else tools.facts(question)
         if (facts.isNotEmpty()) Log.i(TAG, "sent along: ${Facts.of(question)}")
-        val asked = if (facts.isEmpty()) turn.first() else LlmClient.message("user", "$question\n\n[Данные с телефона к этому вопросу]\n$facts")
-        if (shown == null && Facts.web(question) && Facts.of(question).all { it == Facts.PLACE } && !deep && !writes && settings.googles && google(question, facts, onText)) return
+        val along = (if (facts.isEmpty()) "" else "\n\n[Данные с телефона к этому вопросу]\n$facts") +
+            (if (chosen.isEmpty()) "" else "\n\n[Выделено на экране телефона. ${STRANGERS.trim()}]\n$chosen") + if (screen.isEmpty()) "" else "\n\n[Текст с экрана телефона. ${STRANGERS.trim()}]\n$screen"
+        val asked = if (along.isEmpty()) turn.first() else LlmClient.message("user", question + along)
+        val pages = mutableListOf<Int>()
+        if (shown == null && !strange && Facts.web(question) && Facts.of(question).all { it == Facts.PLACE } && !deep && !writes && settings.googles && google(question, facts, onText)) return
         for (step in 1..MAX_STEPS) {
-            val messages = listOf(LlmClient.message("system", prompt() + (if (field != null) FIELD.format(field) else "") + if (deep) DEEP_ORDER else "")) + history + asked + turn.drop(1)
-            val hands = tools.list(camera = photo == null, field = field).also { if (!deep && settings.byWeight) it.put(Tools.HANDING) }
+            val field = open?.takeIf { !strange || writes }
+            val messages = listOf(LlmClient.message("system", prompt() + (if (atPhone) AT_PHONE else "") + (if (field != null) FIELD.format(field) else "") + if (deep) DEEP_ORDER else "")) + history + asked + turn.drop(1)
+            val hands = tools.list(camera = photo == null, field = field, screen = shown == null && screen.isEmpty(), strange = strange).also { if (!deep && settings.byWeight) it.put(Tools.HANDING) }
             val reply = llm.reply(messages, hands.takeIf { step < MAX_STEPS }) { withContext(Dispatchers.Main) { onText(it) } }
             val calls = reply.toolCalls()
             if (calls.any { it.name == Tools.DEEPER }) {
@@ -1569,12 +1596,13 @@ class Assistant(
             // Google's answer is told as it is: asking the AI to tell it again would cost as much time once more. When other things
             // were looked at before, the AI puts them together itself.
             val query = calls.singleOrNull()?.takeIf { step == 1 && !deep && !writes && it.name == "web_search" && shown == null && reply.content.isBlank() }?.arguments?.optString("query")
-            if (query != null && settings.googles && google(question, "Искать: $query" + if (facts.isEmpty()) "" else "\n\n$facts", onText)) return
+            if (query != null && !strange && settings.googles && google(question, "Искать: $query" + if (facts.isEmpty()) "" else "\n\n$facts", onText)) return
             if (reply.content.isNotBlank()) onText("\n")
             var snap: Photo? = null
             for (call in calls) {
                 val result = try {
-                    if (call.name == "phone_command") "Не выполнено: пользователь имел в виду не это, или телефон этого не может. Ответь сам."
+                    if (strange && !Seen.safe(call.name)) "Не выполнено: вместе с чужим текстом с экрана этот инструмент закрыт. Скажи пользователю попросить об этом отдельно."
+                    else if (call.name == "phone_command") "Не выполнено: пользователь имел в виду не это, или телефон этого не может. Ответь сам."
                     else if (call.name != "take_photo") tools.run(call.name, call.arguments) else {
                         val save = call.arguments.optBoolean("save")
                         snap = snap ?: lens(byPhone(question, call.arguments.optString("camera"))).let { shoot(it, true, LOOK_MS, quick = true) }
@@ -1582,9 +1610,11 @@ class Assistant(
                         else "Снимок сделан"
                     }
                 } catch (e: IOException) { "Не получилось: ${e.message}" }
+                if (call.name == Tools.READ) pages += turn.size
                 if (call.name == "call") tools.phone.takeCall()?.let { ring(question, it); return }
                 turn += JSONObject().put("role", "tool").put("tool_call_id", call.id).put("content", result)
             }
+            if (pages.isNotEmpty()) strange = true
             snap?.let { keep(it, true); turn += image("Снимок с камеры:", it, true) }
             // It stands there to be read: nothing more is to be said about it.
             if (calls.singleOrNull()?.name == Tools.WRITE) {
@@ -1598,6 +1628,8 @@ class Assistant(
         if (talk != startedAt) return
         // The next questions carry a lighter copy, or each of them would send the megabytes again.
         if (shown != null && whole) turn[0] = image(question + read, shown, true)
+        // A page is read anew when it is asked about again: in the talk its orders would meet all the tools.
+        for (at in pages) turn[at] = JSONObject(turn[at].toString()).put("content", "[здесь был текст с экрана]")
         history += turn
         trimHistory()
         deepBefore = deep
@@ -1726,6 +1758,8 @@ class Assistant(
     }
 
     private fun listenOrWait() {
+        atPhone = false
+        selected = ""
         if (shots == 0 && early?.isActive != true) { early = null; warming?.cancel(); phoneCamera.close() }
         doubt = null
         asking = false
@@ -1803,6 +1837,9 @@ ${if (tools.phone.on) "Просят позвонить: сразу найди н
         private const val TAG = "Assistant"
         /** Only while a field is open; %s: whose it is. */
         private const val FIELD = "\nСейчас пользователь пишет в поле приложения «%s». Просит написать, ответить кому-то, сформулировать или перевести сообщение: сразу вызови insert_text с готовым текстом и не читай его вслух. Просто вопрос к тебе: ответь как обычно."
+        private const val AT_PHONE = "\nСейчас пользователь смотрит в телефон, а не через очки, и позвал тебя с клавиатуры, не выходя из программы. «Это», «здесь», «он написал» значит то, что открыто на экране: если текста с экрана ещё нет, вызывай read_screen, а не take_photo. Нет read_screen: скажи, что доступ включают в настройках «Раи», раздел «Вопрос об экране». Ответ он и слышит, и видит в окошке."
+        /** As much as the window for a question takes from the keyboard. */
+        private const val SELECTED = 24_000
         private const val PENDING_MS = 30_000L
         private const val AIM_AGAIN_MS = 3_000L
         private const val QUIET_MS = 25_000L

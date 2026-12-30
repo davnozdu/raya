@@ -659,6 +659,7 @@ private fun AboutScreen(settings: Settings) {
             android.graphics.drawable.Icon.createWithResource(context, R.drawable.ic_glasses), context.mainExecutor) {}
     }, Modifier.fillMaxWidth()) { Text("Добавить кнопку в шторку") }
     Note("Так её можно позвать и поверх игры. Или голосом: «Прочитай экран», «Возьми статью с экрана», «Что на экране телефона?».")
+    Note("Зелёная кнопка в клавиатуре «Диктатор» зовёт «Раю», не закрывая программу. Тогда на вопросы вроде «О чём эта статья?» или «Что он ответил?» она отвечает сразу, и текст с экрана уходит вашему ИИ вместе с вопросом.")
 }
 
 /** Reading text on the phone: its models come from the net when it is first switched on. */

@@ -1,5 +1,6 @@
 package com.davnozdu.openvision.tools
 
+import com.davnozdu.openvision.text.PageText
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -53,6 +54,13 @@ object WebPage {
         val lines = seen.lines().map(::bare).filter { it.length >= 30 }
         val whole = bare(article)
         return lines.isEmpty() || lines.any { it.take(60) in whole }
+    }
+
+    /** What was on the screen, or the article that it is the beginning of when it is too little to be all. [link]: where it was. */
+    suspend fun whole(seen: String, link: String?): String {
+        if (link == null || seen.length >= PageText.ENOUGH * 3) return seen
+        val article = article(link)
+        return if (article.length > seen.length && same(seen, article)) article else seen
     }
 
     private fun good(link: String) = try { URI(link).let { (it.scheme == "http" || it.scheme == "https") && !it.host.isNullOrEmpty() && it.userInfo == null } } catch (_: java.net.URISyntaxException) { false }

@@ -15,9 +15,12 @@ import com.davnozdu.openvision.tools.WebPage
 import com.davnozdu.openvision.ui.AskButton
 import java.lang.ref.WeakReference
 import kotlin.concurrent.thread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
-/** No event history. Takes one snapshot of the text only when the owner asks for it: of a page or anything else that scrolls the whole, not only what is seen of it.
- * It is asked for by her button over the other apps, by the tile of the quick settings, or aloud. */
+/** No event history: Android tells her only that some window has come or gone, for her button to keep out of the way. Takes one snapshot of the text only when the
+ * owner asks for it: of a page or anything else that scrolls the whole, not only what is seen of it. It is asked for by her button over the other apps, by the
+ * tile of the quick settings, or aloud. */
 class ScreenReader : AccessibilityService() {
     @Volatile private var busy = false
     private val settings by lazy { Settings(this) }
@@ -29,27 +32,35 @@ class ScreenReader : AccessibilityService() {
         else { button?.hide(); button = null }
     }
 
+    /** The text of the app in front, and where it is on the internet if it is a page. */
+    class Page(val text: String, val link: String?)
+
+    /** Not for the main thread: every piece is asked of the other app, and a long page has thousands. */
+    private fun read(shade: Boolean): Page {
+        var text = ""; var link: String? = null
+        try {
+            val root = front(shade)
+            if (root != null && root.packageName != packageName) {
+                val began = SystemClock.elapsedRealtime()
+                val look = Look(began + PATIENCE_MS)
+                text = look.at(root).take(MOST)
+                link = address(root, look.links)
+                Log.i(TAG, "${text.length} characters of ${look.count} pieces in ${SystemClock.elapsedRealtime() - began} ms, web ${look.web}, address ${link != null}")
+            } else Log.i(TAG, "nothing to read, own window ${root != null}")
+        } catch (e: RuntimeException) { Log.w(TAG, "not read to the end", e) }
+        return Page(text, link)
+    }
+
     /** [shade]: the quick settings are still open. */
     private fun ask(shade: Boolean = false) {
         if (busy) return
         busy = true
-        // Every piece is asked of the other app, and a long page has thousands.
         thread(name = "page") {
-            var text = ""; var link: String? = null
-            try {
-                val root = front(shade)
-                if (root != null && root.packageName != packageName) {
-                    val began = SystemClock.elapsedRealtime()
-                    val look = Look(began + PATIENCE_MS)
-                    text = look.at(root).take(MOST)
-                    link = address(root, look.links)
-                    Log.i(TAG, "${text.length} characters of ${look.count} pieces in ${SystemClock.elapsedRealtime() - began} ms, web ${look.web}, address ${link != null}")
-                } else Log.i(TAG, "nothing to read, own window ${root != null}")
-            } catch (e: RuntimeException) { Log.w(TAG, "not read to the end", e) }
+            val page = read(shade)
             mainExecutor.execute {
                 busy = false
                 startActivity(Intent(this, AskRayaActivity::class.java).setAction(Intent.ACTION_SEND)
-                    .setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(AskRayaActivity.LINK, link)
+                    .setType("text/plain").putExtra(Intent.EXTRA_TEXT, page.text).putExtra(AskRayaActivity.LINK, page.link)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
             }
         }
@@ -127,6 +138,9 @@ class ScreenReader : AccessibilityService() {
             return ""
         }
 
+        /** What is on the screen now, for a question that is answered without leaving it; null: she must not see it, or there is no text. */
+        suspend fun page(): Page? = withContext(Dispatchers.IO) { serving?.get()?.takeUnless { it.locked }?.read(false)?.takeIf { it.text.isNotBlank() } }
+
         private const val TAG = "ScreenReader"
         private const val WEB = "web"
         private const val MOST = 120_000
@@ -151,5 +165,5 @@ class ScreenReader : AccessibilityService() {
         super.onDestroy()
     }
     override fun onInterrupt() {}
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) { if (event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) button?.look() }
 }

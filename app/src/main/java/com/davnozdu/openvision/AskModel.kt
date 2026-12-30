@@ -81,14 +81,14 @@ class AskModel(private val app: Application) : AndroidViewModel(app) {
         begun = true
         val shared = if (sent) WebPage.link(text) else null
         source = if (shared != null) "" else text
-        val page = shared ?: link?.takeIf { text.length < PageText.ENOUGH * 3 } ?: return
+        if (shared == null && (link == null || text.length >= PageText.ENOUGH * 3)) return
         opening = true
         viewModelScope.launch {
             try {
-                val article = WebPage.article(page)
+                val article = if (shared != null) WebPage.article(shared) else WebPage.whole(text, link)
                 // Meanwhile something else may have been written there.
                 if (shared != null && source.isEmpty()) source = (text.replace(shared, "").trim() + "\n" + article).trim().take(MOST)
-                else if (source == text && article.length > text.length && WebPage.same(text, article)) source = article.take(MOST)
+                else if (shared == null && source == text) source = article.take(MOST)
             } catch (e: CancellationException) { throw e } catch (e: Exception) {
                 Log.w(TAG, "no article", e)
                 if (shared != null) { if (source.isEmpty()) source = text; warning = "Не удалось взять статью по ссылке. Откройте её в браузере и нажмите кнопку Раи на экране." }

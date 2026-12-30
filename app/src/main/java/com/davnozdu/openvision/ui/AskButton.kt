@@ -43,6 +43,7 @@ class AskButton(private val service: AccessibilityService, private val settings:
     private var asleep = lock.isKeyguardLocked
     private val face = Face(service)
     private val fold = Runnable { folded = true; lay() }
+    private val again = Runnable { check() }
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             asleep = intent.action == Intent.ACTION_SCREEN_OFF || intent.action != Intent.ACTION_USER_PRESENT && lock.isKeyguardLocked
@@ -55,6 +56,7 @@ class AskButton(private val service: AccessibilityService, private val settings:
         try { windows.addView(face, place) } catch (e: RuntimeException) { Log.w(TAG, "not shown", e); return }
         shown = true
         ContextCompat.registerReceiver(service, screen, IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }, ContextCompat.RECEIVER_NOT_EXPORTED)
+        look()
         lay()
         later()
     }
@@ -62,9 +64,25 @@ class AskButton(private val service: AccessibilityService, private val settings:
     fun hide() {
         if (!shown) return
         shown = false
-        face.removeCallbacks(fold)
+        face.removeCallbacks(fold); face.removeCallbacks(again)
         service.unregisterReceiver(screen)
         try { windows.removeViewImmediate(face) } catch (e: RuntimeException) { Log.w(TAG, "gone already", e) }
+    }
+
+    /** Some window has come or gone: is the status bar still there? The system is asked itself: a window that stands above that bar, like this one, is not told. */
+    fun look() {
+        check()
+        // A bar on its way out or in is told of a moment too early.
+        face.removeCallbacks(again)
+        face.postDelayed(again, 600)
+    }
+
+    private fun check() {
+        val now = windows.maximumWindowMetrics.windowInsets.isVisible(WindowInsets.Type.statusBars())
+        if (now == bars) return
+        bars = now
+        Log.i(TAG, "whole screen taken: ${!now}")
+        lay()
     }
 
     /** At its edge, as large as it is now. Also after the phone was turned. */
@@ -75,7 +93,6 @@ class AskButton(private val service: AccessibilityService, private val settings:
         val all = windows.maximumWindowMetrics.bounds
         val (x, y) = dock.corner(w, h, all.width(), all.height())
         place.width = w; place.height = h; place.x = x; place.y = y
-        // The window stays, or nobody would tell it that the status bar is back.
         place.flags = if (none) FLAGS or LayoutParams.FLAG_NOT_TOUCHABLE else FLAGS
         move()
         face.invalidate()
@@ -99,11 +116,6 @@ class AskButton(private val service: AccessibilityService, private val settings:
         init {
             contentDescription = "Спросить Раю о том, что на экране"
             setOnClickListener { folded = true; pressed() }
-            setOnApplyWindowInsetsListener { _, insets ->
-                val now = insets.isVisible(WindowInsets.Type.statusBars())
-                if (now != bars) { bars = now; Log.i(TAG, "whole screen taken: ${!now}"); post { lay() } }
-                insets
-            }
         }
 
         override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { systemGestureExclusionRects = listOf(Rect(0, 0, w, h)) }

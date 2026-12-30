@@ -65,6 +65,8 @@ class AssistantService : LifecycleService() {
     private var listenAtOnce = false
     /** Called for one talk only, by somebody who keeps her off: she goes when it is over. */
     private var visiting = false
+    /** Called by the button of the keyboard before she was on: what was selected there. */
+    private var keys: String? = null
     /** A picture that was shown before she was on. */
     private var shownFirst: Pair<Photo, String>? = null
     private var wanted = false
@@ -103,6 +105,7 @@ class AssistantService : LifecycleService() {
                 val brain = assistant
                 if (brain != null) brain.show(Photo.of(this, uri), about) else { shownFirst = Photo.of(this, uri) to about; if (!starting) { starting = true; begin() } }
             }
+            KEYBOARD -> keyboard(intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty())
             // Called while it is there already: a call is a tap.
             else -> if (starting) { if (intent?.getBooleanExtra(LISTEN, false) == true) assistant?.call() ?: run { listenAtOnce = true } } else {
                 starting = true
@@ -116,7 +119,22 @@ class AssistantService : LifecycleService() {
 
     private fun granted(permission: String) = checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
 
-    private fun begin() {
+    /** The button of the keyboard: its owner stays in the app and goes on typing. The keyboard is on the screen, so the microphone is given at once. */
+    private fun keyboard(selected: String) {
+        val brain = assistant
+        when {
+            Callee.onThePhone(this) -> {
+                Log.i("AssistantService", "a call is on, not now")
+                // Whoever is started in this way must first show a notification, even to go at once.
+                if (!starting) { foreground(); stopSelf() }
+            }
+            brain != null -> { panel?.typing = true; brain.typing(selected) }
+            starting -> keys = selected
+            else -> { starting = true; keys = selected; visiting = !Settings(this).stay; begin() }
+        }
+    }
+
+    private fun foreground(): Boolean {
         // Android rejects a type whose permission is missing.
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         if (granted(Manifest.permission.CAMERA)) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
@@ -126,8 +144,13 @@ class AssistantService : LifecycleService() {
         } catch (e: RuntimeException) { // SecurityException, ForegroundServiceStartNotAllowedException
             Log.e("AssistantService", "cannot start", e)
             fail("Android не дал запустить помощника. Откройте приложение и попробуйте снова.")
-            return
+            return false
         }
+        return true
+    }
+
+    private fun begin() {
+        if (!foreground()) return
         Assistant.state.value = AssistantState(stage = Stage.LOADING)
         if (!visiting) Settings(this).stay = true
         lifecycleScope.launch {
@@ -170,7 +193,7 @@ class AssistantService : LifecycleService() {
             hear("mild")
             launch { Assistant.state.map { (it.translating || it.meeting || it.dictating != 0L || it.recording || it.onAir.isNotEmpty()) to it.stage }.distinctUntilChanged()
                 .collect { (all, _) -> hear(if (all) "open" else if (settings.onlyMe) "full" else "mild") } }
-            panel = TalkPanel(this@AssistantService, lifecycleScope, settings)
+            panel = TalkPanel(this@AssistantService, lifecycleScope, settings).also { it.typing = keys != null }
             getSystemService(AudioManager::class.java).addOnModeChangedListener(mainExecutor, ringing)
             launch {
                 Assistant.state.map { it.stage == Stage.LISTENING || it.stage == Stage.THINKING || it.stage == Stage.SPEAKING || it.looking }.distinctUntilChanged().collectLatest { talking ->
@@ -185,7 +208,8 @@ class AssistantService : LifecycleService() {
             }
             if (settings.alwaysListen && !visiting) microphone(true)
             val first = shownFirst
-            if (first != null) { shownFirst = null; brain.show(first.first, first.second) } else if (listenAtOnce) brain.call()
+            val selected = keys
+            if (first != null) { shownFirst = null; brain.show(first.first, first.second) } else if (selected != null) { keys = null; brain.typing(selected) } else if (listenAtOnce) brain.call()
         }
     }
 
@@ -317,6 +341,8 @@ class AssistantService : LifecycleService() {
         private const val DICTATE = "dictate"
         private const val REMIND = "remind"
         private const val TEXT = "text"
+        /** Known to the keyboard «Dictator». */
+        private const val KEYBOARD = "com.davnozdu.openvision.KEYBOARD"
         private const val LISTEN = "listen"
         private const val VISIT = "visit"
         private const val VISIT_MS = 60_000L

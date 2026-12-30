@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Given by Android itself to an app with the key of the keyboard «Dictator», and to no other -->
+    <permission android:name="com.davnozdu.openvision.permission.KEYBOARD" android:label="@string/keyboard_permission"
+        android:protectionLevel="signature|knownSigner" android:knownCerts="@string/keyboard_key" />
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
@@ -150,6 +154,7 @@
         <service android:name=".SoundService" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <service android:name=".GestureService" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <service android:name=".FeedService" android:exported="false" android:foregroundServiceType="connectedDevice" />
-        <service android:name=".AssistantService" android:exported="false" android:foregroundServiceType="microphone|camera|connectedDevice" />
+        <!-- Called from outside only by the button of the keyboard «Dictator»: she talks while its owner stays in the app and goes on typing -->
+        <service android:name=".AssistantService" android:exported="true" android:permission="com.davnozdu.openvision.permission.KEYBOARD" android:foregroundServiceType="microphone|camera|connectedDevice" />
     </application>
 </manifest>
