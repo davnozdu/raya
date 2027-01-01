@@ -195,8 +195,6 @@ private fun Root(settings: Settings, glasses: GlassesStatus, open: (Page) -> Uni
         Item(Icons.Search, "Каталоги OPDS", settings.catalogs.size.let { if (it == 0) "Не добавлены" else "Добавлено: $it" }) { open(Page.CATALOGS) }
         Divider()
         Item(Icons.Voice, "Родной голос", "Книги и сказки", onClick = actions.story)
-        Divider()
-        Item(Icons.Heart, "Дед Мороз", "Новый год", onClick = actions.holiday)
     }
     Note("«Книги голосом»: «почитай книгу …», «продолжи книгу» и «давай обсудим книгу»: любая книга из KOReader с плагином «Аудиокнига» от 0.7.1.1.")
     Title("Управление и звук")
