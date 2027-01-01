@@ -99,6 +99,13 @@ object Actions {
     fun tale(context: Context): String? =
         start(context, Intent(context, com.davnozdu.openvision.StoryActivity::class.java).putExtra("begin", true), "")
 
+    /** The host of a party; false: it was not opened, and the words say why. */
+    fun host(context: Context): Pair<Boolean, String> {
+        val opened = "Открываю Тамаду."
+        val said = context.packageManager.getLaunchIntentForPackage(com.davnozdu.openvision.PartyHost.APP)?.let { start(context, it, opened) } ?: "Тамада не открылся."
+        return (said == opened) to said
+    }
+
     /** Any app that has an icon. null when there is no such one. */
     fun byName(context: Context, name: String): String? {
         val packages = context.packageManager

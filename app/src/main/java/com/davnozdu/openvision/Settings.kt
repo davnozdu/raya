@@ -173,6 +173,8 @@ class Settings(context: Context) {
     var wakeRequired by flag("wake_required", true)
     /** Off: the microphone opens only at a tap. On: it is always open for the wake phrase, at the cost of both batteries. */
     var alwaysListen by flag("always_listen", false)
+    /** The same at this moment: while a party is on, its host needs the microphone. */
+    val listensNow get() = alwaysListen && !PartyHost.party.value
     /** Any words of the owner end an answer, not only «стоп» and the name. */
     var bargeIn by flag("barge_in", true)
     /** After an answer the next question needs no call. */

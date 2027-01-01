@@ -220,7 +220,7 @@ class AssistantService : LifecycleService() {
                 Assistant.state.map { it.stage == Stage.WAITING && !it.looking && !it.translating && !it.meeting && !it.recording && !it.cameraOn && it.dictating == 0L && it.onAir.isEmpty() }
                     .distinctUntilChanged().collectLatest { idle -> if (idle) { delay(VISIT_MS); Log.i("AssistantService", "the visit is over"); stopSelf() } }
             }
-            if (settings.alwaysListen && !visiting) microphone(true)
+            if (settings.listensNow && !visiting) microphone(true)
             val first = shownFirst
             val selected = keys
             if (first != null) { shownFirst = null; brain.show(first.first, first.second) } else if (selected != null) { keys = null; brain.typing(selected) } else if (listenAtOnce) brain.call() else if (soon) brain.ready()
@@ -296,7 +296,7 @@ class AssistantService : LifecycleService() {
             assistant?.giveWay()
             // Where she hears all the time, she would hear this too.
             val now = Assistant.state.value
-            if (!wanted || visiting || !Settings(this@AssistantService).alwaysListen || now.meeting || now.recording || now.dictating != 0L) return@launch
+            if (!wanted || visiting || !Settings(this@AssistantService).listensNow || now.meeting || now.recording || now.dictating != 0L) return@launch
             microphone(false)
             do { delay(500) } while (others())
             microphone(true)

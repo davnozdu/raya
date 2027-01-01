@@ -31,6 +31,7 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - run: tools/build_module.sh
       - env: { GH_TOKEN: '${{ github.token }}' }
+        if: github.ref == 'refs/heads/main'
         run: gh release upload apk build/module/raya-camera.zip build/module/raya-camera.json --clobber
   apk:
     # Phones install what is published here by themselves.
@@ -65,8 +66,13 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_FILE"
           ./gradlew assembleRelease --stacktrace
           rm "$KEYSTORE_FILE"
+      # Any other branch is only for trying out: nothing of it may reach the phones by itself.
+      - if: github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with: { name: raya-apk, path: app/build/outputs/apk/release/app-release.apk, retention-days: 3 }
       # Releases, unlike artifacts, do not use up the account's Actions storage.
       - name: Publish the APK
+        if: github.ref == 'refs/heads/main'
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           cp app/build/outputs/apk/release/app-release.apk raya.apk

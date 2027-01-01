@@ -23,6 +23,7 @@ import com.davnozdu.openvision.speech.Pace
 import com.davnozdu.openvision.text.OnScreen
 import com.davnozdu.openvision.text.SentenceSplitter
 import com.davnozdu.openvision.text.HomePhrase
+import com.davnozdu.openvision.text.HostPhrase
 import com.davnozdu.openvision.text.Kept
 import com.davnozdu.openvision.text.Keyword
 import com.davnozdu.openvision.text.Term
@@ -81,6 +82,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -196,6 +198,8 @@ class Assistant(
         scope.launch { state.map { it.translating }.distinctUntilChanged().collect { if (!it) { ear?.close(); ear = null } } }
         // Switched while nobody talks: at once. After a talk [listenOrWait] looks at the setting itself.
         scope.launch { always.collect { on -> if (on != null && !busy() && window?.isActive != true) { listenOrWait(); if (on) microphone(true) } } }
+        // A party begins or is over: the same, unless she is only here for a visit.
+        scope.launch { PartyHost.party.drop(1).collect { on -> if (settings.alwaysListen && settings.stay && !busy() && window?.isActive != true) { listenOrWait(); if (!on) microphone(true) } } }
         if (settings.homeReady) scope.launch { try { Things.load(context) } catch (e: IOException) { Log.w(TAG, "the home not read", e) } }
         // A newer version may read with one model more than was fetched when it was switched on.
         if (settings.readText && !TextReader.ready(context)) scope.launch { try { TextReader.fetch(context) {} } catch (e: IOException) { Log.w(TAG, "models for reading not fetched", e) } }
@@ -669,7 +673,7 @@ class Assistant(
         scope.launch {
             delay(700)
             try { GestureService.hand(context, callee) } catch (e: RuntimeException) { Log.w(TAG, "not handed over", e) }
-            if (settings.alwaysListen) { delay(60_000); if (state.value.stage == Stage.WAITING) microphone(true) }
+            if (settings.alwaysListen) { delay(60_000); if (settings.listensNow && state.value.stage == Stage.WAITING) microphone(true) }
         }
     }
 
@@ -876,6 +880,33 @@ class Assistant(
         // «Диктофон, выключи» and the like are orders.
         if (key == Keyword.SOUND) { if (text.isEmpty()) perform(text, Understood(voice = VoiceCommand.DICTATE)) else perform(said, Understood(voice = VoiceCommand.of(said))); return }
         if (key == Keyword.NOTE) { perform(text, Understood(local = LocalCommand.TakeNote(text))); return }
+        HostPhrase.of(text)?.takeIf { PartyHost.here(context) }?.let { toHost(text, it, true); return }
+        // While the party is on, «включи музыку» is for its host first.
+        if (PartyHost.party.value && (!dialog || ordered)) toHost(text, text, false) else understand(text)
+    }
+
+    /** [order] goes to the host of the party. What he does not take without being [named] is for her after all. */
+    private fun toHost(text: String, order: String, named: Boolean) {
+        answer?.cancel()
+        answer = scope.launch {
+            val taken = PartyHost.say(context, order, named)
+            Log.i(TAG, "the host of the party: ${taken?.run { "open $open, handled $handled, show $show" } ?: "no answer"}")
+            if (!named && taken?.handled != true) { understand(text); return@launch }
+            line(true, text)
+            this@Assistant.run {
+                fulfilled = true
+                when {
+                    taken == null -> say("Тамада не отвечает.")
+                    !taken.handled -> say(if (taken.open) "Тамада этого не понял." else "Тамада закрыт. Скажите: Тамада, начинай вечер.")
+                    taken.show -> Actions.host(context).let { (shown, words) -> if (shown) done(words) else say(words) }
+                    taken.reply.isEmpty() -> done("Передала Тамаде.")
+                    else -> say(taken.reply)
+                }
+            }
+        }
+    }
+
+    private fun understand(text: String) {
         if (place(text)) return
         // In a dialog only what is called a command is one.
         if (dialog && !ordered) { perform(text, Understood(VoiceCommand.of(text)?.takeIf { it == VoiceCommand.STOP || it == VoiceCommand.END })); return }
@@ -1799,8 +1830,8 @@ class Assistant(
         following = false
         Keyword.dictating = false
         val now = state.value
-        val open = settings.alwaysListen || now.translating || now.meeting || dictaphone != null || recorder?.needsHeadset == true
-        val waits = !now.translating && !now.meeting && dictaphone == null && (settings.wakeRequired || !settings.alwaysListen)
+        val open = settings.listensNow || now.translating || now.meeting || dictaphone != null || recorder?.needsHeadset == true
+        val waits = !now.translating && !now.meeting && dictaphone == null && (settings.wakeRequired || !settings.listensNow)
         state.update { it.copy(stage = if (waits) Stage.WAITING else Stage.LISTENING, live = "", more = false) }
         // An open microphone keeps the call channel of the glasses busy, which costs both batteries.
         if (!open) microphone(false)

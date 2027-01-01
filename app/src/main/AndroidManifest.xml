@@ -50,6 +50,7 @@
     <queries>
         <package android:name="com.davnozdu.supertonic.tts.fork" />
         <package android:name="io.github.davnozdu.dictator" />
+        <package android:name="ru.tamada.app" />
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -112,6 +113,8 @@
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.shared" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared" />
         </provider>
+        <!-- For «Тамада», the host of a party; checks by the key who asks, see there -->
+        <provider android:name=".PartyProvider" android:authorities="${applicationId}.party" android:exported="true" />
         <!-- «Hey Headphones, assistant»: headphones that ask the phone for its assistant -->
         <activity android:name=".HeadsetAssistActivity" android:exported="true" android:showWhenLocked="true" android:excludeFromRecents="true"
             android:taskAffinity="" android:theme="@android:style/Theme.NoDisplay">
